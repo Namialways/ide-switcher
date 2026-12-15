@@ -1,0 +1,549 @@
+import * as fs from 'fs';
+import * as vscode from 'vscode';
+import {
+  consumeMatchingHandoff,
+  JumpHandoffPayload,
+  matchNotebookCellLine,
+  writeJumpHandoff,
+} from './handoff';
+import { buildLaunchSpec, LaunchCooldown, launchIde } from './launcher';
+import {
+  clearDetectionCache,
+  detectCurrentHostId,
+  recommendJetBrainsTarget,
+  resolveAllTargets,
+  resolveSingleTarget,
+} from './targetResolver';
+import { BUILTIN_TARGETS, IdeTargetConfig, JumpContext } from './types';
+
+const LAST_TARGET_KEY = 'ideSwitcher.lastTargetId';
+const DETECTED_CACHE_KEY = 'ideSwitcher.detectedPathCache';
+const launchCooldown = new LaunchCooldown(1500);
+
+function getConfig() {
+  const cfg = vscode.workspace.getConfiguration('ideSwitcher');
+  // 向后兼容旧版对象配置 ideSwitcher.paths，同时优先读取新版平铺配置 ideSwitcher.path.<id>
+  const legacyPaths = cfg.get<Record<string, string>>('paths', {});
+  const mergedPaths: Record<string, string> = { ...legacyPaths };
+  for (const meta of BUILTIN_TARGETS) {
+    const flatVal = cfg.get<string>(`path.${meta.id}`, '').trim();
+    if (flatVal) {
+      mergedPaths[meta.id] = flatVal;
+    }
+  }
+  return {
+    defaultTarget: cfg.get<string>('defaultTarget', 'smart'),
+    autoSaveBeforeSwitch: cfg.get<boolean>('autoSaveBeforeSwitch', true),
+    openProjectWithFile: cfg.get<boolean>('openProjectWithFile', true),
+    showStatusBar: cfg.get<boolean>('showStatusBar', true),
+    paths: mergedPaths,
+    customTargets: cfg.get<IdeTargetConfig[]>('customTargets', []),
+  };
+}
+
+interface CollectedJump {
+  context: JumpContext;
+  handoff?: JumpHandoffPayload;
+}
+
+function buildHandoffFromDocument(
+  filePath: string,
+  doc: vscode.TextDocument,
+  line: number,
+  column: number,
+  notebook?: vscode.NotebookDocument
+): JumpHandoffPayload {
+  const safeLine = Math.max(0, Math.min(line, Math.max(0, doc.lineCount - 1)));
+  const lineText = doc.lineCount > 0 ? doc.lineAt(safeLine).text : '';
+  const prevLine = safeLine > 0 ? doc.lineAt(safeLine - 1).text : '';
+  const nextLine = safeLine + 1 < doc.lineCount ? doc.lineAt(safeLine + 1).text : '';
+
+  let globalLine = safeLine;
+  let totalLines = Math.max(1, doc.lineCount);
+
+  // 若属于 Notebook，计算当前行在整个 Notebook 中的全局行号与总行数，便于对端精准消歧
+  if (notebook && notebook.cellCount > 0) {
+    let acc = 0;
+    let found = false;
+    const targetDocUri = doc.uri.toString();
+    for (const cell of notebook.getCells()) {
+      const cellLines = Math.max(1, cell.document.lineCount);
+      if (!found && cell.document.uri.toString() === targetDocUri) {
+        globalLine = acc + safeLine;
+        found = true;
+      }
+      acc += cellLines;
+    }
+    totalLines = Math.max(1, acc);
+  }
+
+  return {
+    filePath,
+    line: globalLine,
+    column: Math.max(0, column),
+    totalLines,
+    lineText,
+    prevLine,
+    nextLine,
+    timestamp: Date.now(),
+  };
+}
+
+async function collectJumpContext(
+  resourceUri: vscode.Uri | undefined,
+  autoSave: boolean,
+  openProjectWithFile: boolean
+): Promise<CollectedJump | undefined> {
+  const editor = vscode.window.activeTextEditor;
+  const notebookEditor = vscode.window.activeNotebookEditor;
+  const targetUri = resourceUri ?? editor?.document.uri ?? notebookEditor?.notebook.uri;
+
+  let filePath: string | undefined;
+  let folderOverride: string | undefined;
+  let zeroBasedLine: number | undefined;
+  let zeroBasedColumn: number | undefined;
+  let omitCliLineCol = false;
+  let handoff: JumpHandoffPayload | undefined;
+  let workspaceLookupUri: vscode.Uri | undefined = targetUri;
+
+  if (targetUri) {
+    if (targetUri.scheme === 'file') {
+      const isDir = fs.existsSync(targetUri.fsPath) && fs.statSync(targetUri.fsPath).isDirectory();
+      if (isDir) {
+        folderOverride = targetUri.fsPath;
+      } else {
+        filePath = targetUri.fsPath;
+        if (editor && editor.document.uri.fsPath === targetUri.fsPath) {
+          if (autoSave && editor.document.isDirty) {
+            await editor.document.save();
+          }
+          zeroBasedLine = editor.selection.active.line;
+          zeroBasedColumn = editor.selection.active.character;
+          handoff = buildHandoffFromDocument(filePath, editor.document, zeroBasedLine, zeroBasedColumn);
+        } else if (
+          notebookEditor &&
+          notebookEditor.notebook.uri.scheme === 'file' &&
+          notebookEditor.notebook.uri.fsPath === targetUri.fsPath
+        ) {
+          // 当前处于 Notebook 视图（未进入单元格编辑态），也自动保存并提取当前选中 Cell 握手信息
+          omitCliLineCol = true;
+          if (autoSave && notebookEditor.notebook.isDirty) {
+            await notebookEditor.notebook.save();
+          }
+          const selIdx = notebookEditor.selection.start;
+          if (selIdx >= 0 && selIdx < notebookEditor.notebook.cellCount) {
+            const cellDoc = notebookEditor.notebook.cellAt(selIdx).document;
+            handoff = buildHandoffFromDocument(filePath, cellDoc, 0, 0, notebookEditor.notebook);
+          }
+        }
+      }
+    } else if (targetUri.scheme === 'vscode-notebook-cell' && targetUri.fsPath) {
+      // 通用支持所有 Notebook 单元格（.ipynb / .dib 等），还原其真实本地文件路径
+      filePath = targetUri.fsPath;
+      omitCliLineCol = true;
+      workspaceLookupUri = vscode.Uri.file(filePath);
+      if (autoSave && notebookEditor && notebookEditor.notebook.isDirty) {
+        await notebookEditor.notebook.save();
+      }
+      if (editor && editor.document.uri.toString() === targetUri.toString()) {
+        zeroBasedLine = editor.selection.active.line;
+        zeroBasedColumn = editor.selection.active.character;
+        handoff = buildHandoffFromDocument(
+          filePath,
+          editor.document,
+          zeroBasedLine,
+          zeroBasedColumn,
+          notebookEditor?.notebook
+        );
+      }
+    } else {
+      vscode.window.setStatusBarMessage(
+        'IDE Switcher: 当前为非本地文件，已降级为打开项目根目录',
+        4000
+      );
+    }
+  }
+
+  const workspaceFolder = workspaceLookupUri
+    ? vscode.workspace.getWorkspaceFolder(workspaceLookupUri) ?? vscode.workspace.workspaceFolders?.[0]
+    : vscode.workspace.workspaceFolders?.[0];
+
+  const projectRoot =
+    folderOverride ??
+    (workspaceFolder?.uri.scheme === 'file' ? workspaceFolder.uri.fsPath : undefined);
+
+  if (!filePath && !projectRoot) {
+    vscode.window.showWarningMessage('IDE Switcher: 未检测到本地文件或已打开的项目目录。');
+    return undefined;
+  }
+
+  return {
+    context: {
+      projectRoot,
+      filePath,
+      zeroBasedLine,
+      zeroBasedColumn,
+      openProjectWithFile,
+      omitCliLineCol,
+    },
+    handoff,
+  };
+}
+
+async function promptAndSaveExecutable(target: IdeTargetConfig): Promise<string | undefined> {
+  const action = await vscode.window.showWarningMessage(
+    `未自动找到 ${target.name} 的可执行文件路径。是否手动选择其 .exe 文件并记住？`,
+    '选择可执行文件',
+    '打开设置'
+  );
+
+  if (action === '打开设置') {
+    await vscode.commands.executeCommand('workbench.action.openSettings', 'ideSwitcher.path');
+    return undefined;
+  }
+
+  if (action !== '选择可执行文件') {
+    return undefined;
+  }
+
+  const picked = await vscode.window.showOpenDialog({
+    canSelectMany: false,
+    openLabel: `选择 ${target.name} 可执行文件`,
+    filters: process.platform === 'win32'
+      ? { 'Executable': ['exe', 'cmd', 'bat'] }
+      : undefined,
+  });
+
+  if (!picked || picked.length === 0) {
+    return undefined;
+  }
+
+  const exePath = picked[0].fsPath;
+  const cfg = vscode.workspace.getConfiguration('ideSwitcher');
+  const isBuiltin = BUILTIN_TARGETS.some((t) => t.id === target.id);
+  if (isBuiltin) {
+    await cfg.update(`path.${target.id}`, exePath, vscode.ConfigurationTarget.Global);
+  } else {
+    const currentPaths = { ...cfg.get<Record<string, string>>('paths', {}) };
+    currentPaths[target.id] = exePath;
+    await cfg.update('paths', currentPaths, vscode.ConfigurationTarget.Global);
+  }
+  clearDetectionCache();
+  return exePath;
+}
+
+async function executeJump(
+  extContext: vscode.ExtensionContext,
+  target: IdeTargetConfig & { detected: boolean },
+  collected: CollectedJump
+): Promise<void> {
+  const jumpContext = collected.context;
+  const resourceKey = jumpContext.filePath ?? jumpContext.projectRoot ?? '';
+  if (launchCooldown.shouldThrottle(target.id, resourceKey)) {
+    vscode.window.setStatusBarMessage(
+      `$(sync~spin) IDE Switcher: 正在启动 ${target.name}，请稍候...`,
+      2000
+    );
+    return;
+  }
+
+  let executable = target.executable;
+  if (!executable) {
+    const picked = await promptAndSaveExecutable(target);
+    if (!picked) {
+      return;
+    }
+    executable = picked;
+  }
+
+  // 写入通用跨 IDE 握手文件（供对端在 Notebook 等非标准文本视图中精准定位）
+  if (collected.handoff) {
+    writeJumpHandoff(collected.handoff);
+  }
+
+  const meta = BUILTIN_TARGETS.find((t) => t.id === target.id);
+  const spec = buildLaunchSpec(target.kind, executable, jumpContext, meta?.exeNames ?? []);
+
+  vscode.window.setStatusBarMessage(
+    `$(sync~spin) IDE Switcher: 正在打开 ${target.name}...`,
+    4500
+  );
+
+  try {
+    await launchIde(spec);
+    await extContext.globalState.update(LAST_TARGET_KEY, target.id);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    vscode.window.showErrorMessage(`IDE Switcher 启动 ${target.name} 失败: ${msg}`);
+  }
+}
+
+/**
+ * 尝试消费通用握手文件并在任意 Notebook 编辑器中精准定位到对应 Cell 与行列。
+ */
+async function tryApplyNotebookHandoff(notebookEditor: vscode.NotebookEditor | undefined): Promise<void> {
+  if (!notebookEditor || notebookEditor.notebook.uri.scheme !== 'file') {
+    return;
+  }
+
+  const handoff = consumeMatchingHandoff(notebookEditor.notebook.uri.fsPath);
+  if (!handoff) {
+    return;
+  }
+
+  const cells = notebookEditor.notebook.getCells();
+  if (cells.length === 0) {
+    return;
+  }
+
+  const cellLinesList = cells.map((cell) => {
+    const doc = cell.document;
+    const lines: string[] = [];
+    for (let i = 0; i < doc.lineCount; i++) {
+      lines.push(doc.lineAt(i).text);
+    }
+    return lines;
+  });
+
+  const match = matchNotebookCellLine(cellLinesList, handoff);
+  if (!match) {
+    return;
+  }
+
+  const range = new vscode.NotebookRange(match.cellIndex, match.cellIndex + 1);
+  notebookEditor.selections = [range];
+  notebookEditor.revealRange(range, vscode.NotebookEditorRevealType.InCenter);
+
+  const targetCell = cells[match.cellIndex];
+  if (targetCell) {
+    const pos = new vscode.Position(match.lineInCell, match.column);
+    try {
+      await vscode.window.showTextDocument(targetCell.document, {
+        selection: new vscode.Range(pos, pos),
+        preview: false,
+        preserveFocus: false,
+      });
+    } catch {
+      // Markdown Cell 未进入编辑态时 showTextDocument 可能忽略，保留 Cell 选中与滚动即可
+    }
+  }
+}
+
+async function getSingleTargetWithCache(
+  extContext: vscode.ExtensionContext,
+  targetId: string,
+  configuredPaths: Record<string, string>,
+  customTargets: IdeTargetConfig[],
+  currentHostId?: string
+) {
+  const cache = { ...(extContext.globalState.get<Record<string, string>>(DETECTED_CACHE_KEY) ?? {}) };
+  let dirty = false;
+  const target = await resolveSingleTarget(
+    targetId,
+    configuredPaths,
+    customTargets,
+    currentHostId,
+    cache,
+    (id, detectedPath) => {
+      if (cache[id] !== detectedPath) {
+        cache[id] = detectedPath;
+        dirty = true;
+      }
+    }
+  );
+  if (dirty) {
+    void extContext.globalState.update(DETECTED_CACHE_KEY, cache);
+  }
+  return target;
+}
+
+async function getTargetsWithCache(
+  extContext: vscode.ExtensionContext,
+  configuredPaths: Record<string, string>,
+  customTargets: IdeTargetConfig[],
+  currentHostId?: string
+) {
+  const cache = { ...(extContext.globalState.get<Record<string, string>>(DETECTED_CACHE_KEY) ?? {}) };
+  let dirty = false;
+  const targets = await resolveAllTargets(
+    configuredPaths,
+    customTargets,
+    currentHostId,
+    cache,
+    (id, detectedPath) => {
+      if (cache[id] !== detectedPath) {
+        cache[id] = detectedPath;
+        dirty = true;
+      }
+    }
+  );
+  if (dirty) {
+    void extContext.globalState.update(DETECTED_CACHE_KEY, cache);
+  }
+  return targets;
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+  const currentHostId = detectCurrentHostId(vscode.env.appName);
+
+  // 底部状态栏按钮
+  const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  statusBarItem.command = 'ideSwitcher.chooseIde';
+  statusBarItem.text = '$(arrow-swap) IDE';
+  statusBarItem.tooltip = 'IDE Switcher: 切换到其他 IDE（点击选择目标）';
+
+  const refreshStatusBar = () => {
+    if (getConfig().showStatusBar) {
+      statusBarItem.show();
+    } else {
+      statusBarItem.hide();
+    }
+  };
+  refreshStatusBar();
+  context.subscriptions.push(statusBarItem);
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('ideSwitcher.showStatusBar')) {
+        refreshStatusBar();
+      }
+      if (
+        e.affectsConfiguration('ideSwitcher.path') ||
+        e.affectsConfiguration('ideSwitcher.paths')
+      ) {
+        clearDetectionCache();
+      }
+    })
+  );
+
+  // 监听 Notebook 切换与窗口重新聚焦，消费通用跨 IDE 握手文件（零轮询、零常驻开销）
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveNotebookEditor((nbEditor) => {
+      void tryApplyNotebookHandoff(nbEditor);
+    }),
+    vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused) {
+        void tryApplyNotebookHandoff(vscode.window.activeNotebookEditor);
+      }
+    })
+  );
+  // 冷启动直接打开目标 Notebook 时也尝试消费一次
+  void tryApplyNotebookHandoff(vscode.window.activeNotebookEditor);
+
+  // 命令 1：一键跳转到默认 / 智能推荐 IDE（优先按需探测单个目标，零冗余扫描）
+  const quickSwitchDisposable = vscode.commands.registerCommand(
+    'ideSwitcher.quickSwitch',
+    async (resourceUri?: vscode.Uri) => {
+      const cfg = getConfig();
+      const collected = await collectJumpContext(
+        resourceUri,
+        cfg.autoSaveBeforeSwitch,
+        cfg.openProjectWithFile
+      );
+      if (!collected) {
+        return;
+      }
+
+      let desiredId = cfg.defaultTarget;
+
+      if (desiredId === 'smart') {
+        desiredId = recommendJetBrainsTarget(collected.context.projectRoot, collected.context.filePath);
+      } else if (desiredId === 'lastUsed') {
+        desiredId =
+          context.globalState.get<string>(LAST_TARGET_KEY) ??
+          recommendJetBrainsTarget(collected.context.projectRoot, collected.context.filePath);
+      }
+
+      let target = await getSingleTargetWithCache(
+        context,
+        desiredId,
+        cfg.paths,
+        cfg.customTargets,
+        currentHostId
+      );
+
+      // 若按需目标不可用（例如用户设为当前宿主自身或未探测到），再回退全量查找已安装目标
+      if (!target || !target.detected) {
+        const allTargets = await getTargetsWithCache(
+          context,
+          cfg.paths,
+          cfg.customTargets,
+          currentHostId
+        );
+        target =
+          allTargets.find((t) => t.id === desiredId && t.detected) ??
+          allTargets.find((t) => t.detected) ??
+          target ??
+          allTargets[0];
+      }
+
+      if (!target) {
+        vscode.window.showWarningMessage('IDE Switcher: 未配置任何可用目标 IDE。');
+        return;
+      }
+
+      await executeJump(context, target, collected);
+    }
+  );
+
+  // 命令 2：弹窗选择目标 IDE
+  const chooseIdeDisposable = vscode.commands.registerCommand(
+    'ideSwitcher.chooseIde',
+    async (resourceUri?: vscode.Uri) => {
+      const cfg = getConfig();
+      const collected = await collectJumpContext(
+        resourceUri,
+        cfg.autoSaveBeforeSwitch,
+        cfg.openProjectWithFile
+      );
+      if (!collected) {
+        return;
+      }
+
+      const targets = await getTargetsWithCache(context, cfg.paths, cfg.customTargets, currentHostId);
+      const recommendedId = recommendJetBrainsTarget(collected.context.projectRoot, collected.context.filePath);
+
+      const items = targets.map((t) => ({
+        label: t.id === recommendedId ? `$(star-full) ${t.name}` : t.name,
+        description: t.detected ? t.executable : '未探测到（选中后可手动指定路径）',
+        target: t,
+      }));
+
+      // 把推荐项排在最前面
+      items.sort((a, b) => {
+        if (a.target.id === recommendedId) return -1;
+        if (b.target.id === recommendedId) return 1;
+        return Number(b.target.detected) - Number(a.target.detected);
+      });
+
+      const picked = await vscode.window.showQuickPick(items, {
+        placeHolder: '选择要打开当前文件的目标 IDE',
+      });
+      if (!picked) {
+        return;
+      }
+
+      await executeJump(context, picked.target, collected);
+    }
+  );
+
+  // 命令 3：快捷打开路径配置
+  const configureDisposable = vscode.commands.registerCommand('ideSwitcher.configurePaths', () => {
+    vscode.commands.executeCommand('workbench.action.openSettings', 'ideSwitcher');
+  });
+
+  // 命令 4：快捷打开快捷键设置并自动过滤 IDE Switcher
+  const keybindingsDisposable = vscode.commands.registerCommand('ideSwitcher.openKeybindings', () => {
+    vscode.commands.executeCommand('workbench.action.openGlobalKeybindings', 'IDE Switcher');
+  });
+
+  context.subscriptions.push(
+    quickSwitchDisposable,
+    chooseIdeDisposable,
+    configureDisposable,
+    keybindingsDisposable
+  );
+}
+
+export function deactivate(): void {
+  // 无需额外清理
+}

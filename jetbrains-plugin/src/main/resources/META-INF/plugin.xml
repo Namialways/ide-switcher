@@ -1,0 +1,56 @@
+<idea-plugin>
+    <id>com.ideswitcher.plugin</id>
+    <name>IDE Switcher (Antigravity / Cursor / VS Code)</name>
+    <vendor>local-dev</vendor>
+
+    <description><![CDATA[
+        在 JetBrains IDE（IntelliJ IDEA、PyCharm、WebStorm、GoLand 等）与 Antigravity IDE、Cursor、VS Code 之间一键跳转当前文件并精准定位到行号与列号。<br/>
+        支持自定义快捷键（Settings → Keymap → 搜索 IDE Switcher）。
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationService
+                serviceImplementation="com.ideswitcher.settings.SwitcherSettingsState"/>
+        <applicationConfigurable
+                parentId="tools"
+                instance="com.ideswitcher.settings.SwitcherSettingsConfigurable"
+                id="com.ideswitcher.settings.SwitcherSettingsConfigurable"
+                displayName="IDE Switcher"/>
+    </extensions>
+
+    <applicationListeners>
+        <listener class="com.ideswitcher.actions.HandoffActivationListener"
+                  topic="com.intellij.openapi.application.ApplicationActivationListener"/>
+    </applicationListeners>
+
+    <projectListeners>
+        <listener class="com.ideswitcher.actions.HandoffFileEditorListener"
+                  topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+    </projectListeners>
+
+    <actions>
+        <group id="IdeSwitcher.ActionGroup" text="IDE Switcher" popup="true" icon="/icons/switcher.svg">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+
+            <action id="IdeSwitcher.QuickSwitch"
+                    class="com.ideswitcher.actions.QuickSwitchAction"
+                    text="一键跳转到默认/上次使用的外部 IDE"
+                    description="在默认或上次使用的外部 IDE 中打开当前文件并定位到光标行列"
+                    icon="/icons/switcher.svg">
+                <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt 1"/>
+            </action>
+
+            <action id="IdeSwitcher.ChooseIde"
+                    class="com.ideswitcher.actions.ChooseIdeAction"
+                    text="选择目标 IDE 打开当前文件..."
+                    description="弹出目标 IDE 列表，选择后打开当前文件并定位到光标行列"
+                    icon="/icons/switcher.svg">
+                <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt 2"/>
+            </action>
+        </group>
+    </actions>
+</idea-plugin>

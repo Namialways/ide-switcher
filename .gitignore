@@ -1,0 +1,17 @@
+# Node / VS Code Extension
+vscode-extension/node_modules/
+vscode-extension/dist/
+vscode-extension/*.vsix
+
+# Gradle / JetBrains Plugin
+jetbrains-plugin/.gradle/
+jetbrains-plugin/build/
+jetbrains-plugin/out/
+jetbrains-plugin/.intellijPlatform/
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
