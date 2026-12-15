@@ -2,7 +2,7 @@
   "name": "ide-switcher",
   "displayName": "IDE Switcher (JetBrains / Antigravity / Cursor)",
   "description": "在 Antigravity IDE、Cursor、VS Code 与 JetBrains（IDEA / PyCharm 等）之间一键跳转当前文件并精准定位行号列号。",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "publisher": "local-dev",
   "icon": "media/icon.png",
   "engines": {

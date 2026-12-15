@@ -1,5 +1,6 @@
 package com.ideswitcher.settings
 
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.PersistentStateComponent
 import com.intellij.openapi.components.Service
@@ -12,7 +13,7 @@ import com.intellij.util.xmlb.XmlSerializerUtil
     name = "IdeSwitcherSettings",
     storages = [Storage("ide-switcher.xml")]
 )
-class SwitcherSettingsState : PersistentStateComponent<SwitcherSettingsState> {
+class SwitcherSettingsState : PersistentStateComponent<SwitcherSettingsState>, Disposable {
 
     /** "lastUsed" | "antigravity" | "cursor" | "vscode" */
     var defaultTarget: String = "antigravity"
@@ -49,6 +50,10 @@ class SwitcherSettingsState : PersistentStateComponent<SwitcherSettingsState> {
 
     override fun loadState(state: SwitcherSettingsState) {
         XmlSerializerUtil.copyBean(state, this)
+    }
+
+    override fun dispose() {
+        // 作为插件应用级父 Disposable，动态卸载时自动释放绑定的 Alarm 等资源
     }
 
     companion object {

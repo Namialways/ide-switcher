@@ -16,6 +16,9 @@ class LaunchCooldown(private val cooldownMs: Long = 1500L) {
     private val lastTriggeredAt = ConcurrentHashMap<String, Long>()
 
     fun shouldThrottle(targetId: String, resourceKey: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (lastTriggeredAt.size > 64) {
+            lastTriggeredAt.entries.removeIf { (_, ts) -> nowMs - ts >= cooldownMs }
+        }
         val key = "$targetId::$resourceKey"
         val prev = lastTriggeredAt[key]
         if (prev != null && nowMs - prev < cooldownMs) {

@@ -2,6 +2,7 @@ package com.ideswitcher.actions
 
 import com.ideswitcher.core.JumpHandoff
 import com.ideswitcher.core.JumpHandoffPayload
+import com.ideswitcher.settings.SwitcherSettingsState
 import com.intellij.openapi.application.ApplicationActivationListener
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.editor.Editor
@@ -20,7 +21,9 @@ import com.intellij.util.Alarm
 
 object HandoffApplier {
 
-    private val settleAlarm = Alarm(Alarm.ThreadToUse.SWING_THREAD)
+    private val settleAlarm: Alarm by lazy {
+        Alarm(Alarm.ThreadToUse.SWING_THREAD, SwitcherSettingsState.getInstance())
+    }
 
     /**
      * 尝试针对当前激活编辑器消费通用跳转握手文件并精准定位行列（支持普通文本与 PyCharm Notebook 编辑器）。
@@ -100,7 +103,9 @@ class HandoffFileEditorListener : FileEditorManagerListener {
 }
 
 class HandoffActivationListener : ApplicationActivationListener {
-    private val alarm = Alarm(Alarm.ThreadToUse.SWING_THREAD)
+    private val alarm: Alarm by lazy {
+        Alarm(Alarm.ThreadToUse.SWING_THREAD, SwitcherSettingsState.getInstance())
+    }
 
     override fun applicationActivated(ideFrame: IdeFrame) {
         if (!JumpHandoff.getHandoffFile().isFile) return

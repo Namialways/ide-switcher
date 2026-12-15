@@ -142,6 +142,13 @@ export class LaunchCooldown {
   constructor(private readonly cooldownMs = 1500) {}
 
   shouldThrottle(targetId: string, resourceKey: string, now = Date.now()): boolean {
+    if (this.lastTriggeredAt.size > 64) {
+      for (const [k, ts] of this.lastTriggeredAt) {
+        if (now - ts >= this.cooldownMs) {
+          this.lastTriggeredAt.delete(k);
+        }
+      }
+    }
     const key = `${targetId}::${resourceKey}`;
     const prev = this.lastTriggeredAt.get(key);
     if (prev !== undefined && now - prev < this.cooldownMs) {
