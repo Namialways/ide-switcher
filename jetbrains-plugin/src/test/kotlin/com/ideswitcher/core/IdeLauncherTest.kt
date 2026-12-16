@@ -111,9 +111,12 @@ class IdeLauncherTest {
         val tmpFile = Files.createTempFile("ide-switcher-handoff-", ".json").toFile()
         try {
             val now = 1700000000000L
+            val crossPlatformPath = File(tmpFile.parentFile, "ide-switcher-study/第3章-LangChain高级/2.2_Middleware.ipynb").absolutePath
+            val dotSegmentPath = File(tmpFile.parentFile, "ide-switcher-study/./第3章-LangChain高级/2.2_Middleware.ipynb").absolutePath
+
             JumpHandoff.write(
                 JumpHandoffPayload(
-                    filePath = "D:\\study\\python\\第3章-LangChain高级\\2.2_Middleware.ipynb",
+                    filePath = crossPlatformPath,
                     line = 12,
                     column = 6,
                     totalLines = 80,
@@ -126,12 +129,56 @@ class IdeLauncherTest {
             )
 
             val consumed = JumpHandoff.consumeMatching(
-                targetFilePath = "d:/study/python/第3章-LangChain高级/2.2_Middleware.ipynb",
+                targetFilePath = dotSegmentPath,
                 now = now + 1000L,
                 targetFile = tmpFile
             )
             assertEquals("agent = create_agent(\"gpt-4o\")", consumed?.lineText)
             assertEquals(6, consumed?.column)
+            assertFalse(tmpFile.exists())
+
+            if (IdeDetector.isWindows()) {
+                JumpHandoff.write(
+                    JumpHandoffPayload(
+                        filePath = "D:\\study\\python\\第3章-LangChain高级\\2.2_Middleware.ipynb",
+                        line = 12,
+                        column = 6,
+                        totalLines = 80,
+                        lineText = "agent = create_agent(\"gpt-4o\")",
+                        prevLine = "# build agent",
+                        nextLine = "return agent",
+                        timestamp = now
+                    ),
+                    tmpFile
+                )
+                val winConsumed = JumpHandoff.consumeMatching(
+                    targetFilePath = "d:/study/python/第3章-LangChain高级/2.2_Middleware.ipynb",
+                    now = now + 1000L,
+                    targetFile = tmpFile
+                )
+                assertEquals("agent = create_agent(\"gpt-4o\")", winConsumed?.lineText)
+                assertFalse(tmpFile.exists())
+            }
+
+            JumpHandoff.write(
+                JumpHandoffPayload(
+                    filePath = crossPlatformPath,
+                    line = 1,
+                    column = 0,
+                    totalLines = 10,
+                    lineText = "x = 1",
+                    prevLine = "",
+                    nextLine = "",
+                    timestamp = now
+                ),
+                tmpFile
+            )
+            val expired = JumpHandoff.consumeMatching(
+                targetFilePath = crossPlatformPath,
+                now = now + 10_000L,
+                targetFile = tmpFile
+            )
+            assertEquals(null, expired)
             assertFalse(tmpFile.exists())
         } finally {
             if (tmpFile.exists()) tmpFile.delete()

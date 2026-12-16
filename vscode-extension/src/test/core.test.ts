@@ -178,9 +178,12 @@ test('writeJumpHandoff and consumeMatchingHandoff match normalized paths, delete
   const tmpFile = path.join(os.tmpdir(), `ide-switcher-test-handoff-${Date.now()}.json`);
   try {
     const now = 1_700_000_000_000;
+    const crossPlatformPath = path.join(os.tmpdir(), 'ide-switcher-study', '第3章-LangChain高级', '2.1_Runtime.ipynb');
+    const relativeLikePath = path.join(os.tmpdir(), 'ide-switcher-study', '.', '第3章-LangChain高级', '2.1_Runtime.ipynb');
+
     writeJumpHandoff(
       {
-        filePath: 'D:\\study\\python\\第3章-LangChain高级\\2.1_Runtime.ipynb',
+        filePath: crossPlatformPath,
         line: 12,
         column: 4,
         totalLines: 100,
@@ -192,20 +195,39 @@ test('writeJumpHandoff and consumeMatchingHandoff match normalized paths, delete
       tmpFile
     );
 
-    // 路径盘符小写 + 正斜杠也应匹配成功并消费删除
-    const consumed = consumeMatchingHandoff(
-      'd:/study/python/第3章-LangChain高级/2.1_Runtime.ipynb',
-      now + 1000,
-      tmpFile
-    );
+    const consumed = consumeMatchingHandoff(relativeLikePath, now + 1000, tmpFile);
     assert.ok(consumed);
     assert.strictEqual(consumed.lineText, 'load_dotenv()');
     assert.strictEqual(fs.existsSync(tmpFile), false);
 
+    // Windows 下额外验证盘符大小写 + 正反斜杠归一化
+    if (process.platform === 'win32') {
+      writeJumpHandoff(
+        {
+          filePath: 'D:\\study\\python\\第3章-LangChain高级\\2.1_Runtime.ipynb',
+          line: 12,
+          column: 4,
+          totalLines: 100,
+          lineText: 'load_dotenv()',
+          prevLine: '',
+          nextLine: '',
+          timestamp: now,
+        },
+        tmpFile
+      );
+      const winConsumed = consumeMatchingHandoff(
+        'd:/study/python/第3章-LangChain高级/2.1_Runtime.ipynb',
+        now + 1000,
+        tmpFile
+      );
+      assert.ok(winConsumed);
+      assert.strictEqual(fs.existsSync(tmpFile), false);
+    }
+
     // 超过 8 秒 TTL 应返回 undefined 并自动清理
     writeJumpHandoff(
       {
-        filePath: 'D:\\a\\demo.ipynb',
+        filePath: crossPlatformPath,
         line: 1,
         column: 0,
         totalLines: 10,
@@ -216,7 +238,7 @@ test('writeJumpHandoff and consumeMatchingHandoff match normalized paths, delete
       },
       tmpFile
     );
-    const expired = consumeMatchingHandoff('D:\\a\\demo.ipynb', now + 10_000, tmpFile);
+    const expired = consumeMatchingHandoff(crossPlatformPath, now + 10_000, tmpFile);
     assert.strictEqual(expired, undefined);
     assert.strictEqual(fs.existsSync(tmpFile), false);
   } finally {
