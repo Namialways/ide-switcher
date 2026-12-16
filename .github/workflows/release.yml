@@ -95,6 +95,7 @@ jobs:
       - name: Build JetBrains plugin
         working-directory: jetbrains-plugin
         run: |
+          chmod +x gradlew
           ./gradlew buildPlugin --no-daemon
           cp build/distributions/*.zip ../release-assets/
           ls -la ../release-assets
