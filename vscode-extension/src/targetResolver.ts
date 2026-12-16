@@ -127,7 +127,7 @@ function loadWindowsUninstallRegistry(): Promise<RegistryEntry[]> {
     '  Where-Object { $_.DisplayName -match "Antigravity|Cursor|IntelliJ|PyCharm|Visual Studio Code" } |',
     '  Select-Object DisplayName, InstallLocation, DisplayIcon |',
     '  ConvertTo-Json -Compress',
-  ].join(' ');
+  ].join('\n');
 
   cachedRegistryPromise = execFileAsync(
     'powershell.exe',
