@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.ideswitcher.plugin</id>
     <name>IDE Switcher</name>
-    <vendor>local-dev</vendor>
+    <vendor email="putinlv802@gmail.com" url="https://github.com/Namialways/ide-switcher">Namialways</vendor>
 
     <description><![CDATA[
         在 JetBrains IDE（IntelliJ IDEA、PyCharm、WebStorm、GoLand 等）与 Antigravity IDE、Cursor、VS Code 之间一键跳转当前文件并精准定位到行号与列号。<br/>
