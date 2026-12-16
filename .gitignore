@@ -2,12 +2,26 @@
 vscode-extension/node_modules/
 vscode-extension/dist/
 vscode-extension/*.vsix
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
 # Gradle / JetBrains Plugin
 jetbrains-plugin/.gradle/
+jetbrains-plugin/.kotlin/
 jetbrains-plugin/build/
 jetbrains-plugin/out/
 jetbrains-plugin/.intellijPlatform/
+jetbrains-plugin/gradle.properties.local
+jetbrains-plugin/*.zip
+
+# Local / CI packaging scratch
+release-assets/
+*.vsix
+
+# Env & secrets
+.env
+.env.*
 
 # IDE & OS
 .idea/
@@ -15,3 +29,5 @@ jetbrains-plugin/.intellijPlatform/
 *.iml
 .DS_Store
 Thumbs.db
+desktop.ini
+*.log

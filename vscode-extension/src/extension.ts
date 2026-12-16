@@ -190,6 +190,41 @@ async function collectJumpContext(
   };
 }
 
+async function saveExecutableConfig(targetId: string, exePath: string | undefined): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('ideSwitcher');
+  const isBuiltin = BUILTIN_TARGETS.some((t) => t.id === targetId);
+  if (isBuiltin) {
+    await cfg.update(`path.${targetId}`, exePath ?? '', vscode.ConfigurationTarget.Global);
+  } else {
+    const currentPaths = { ...cfg.get<Record<string, string>>('paths', {}) };
+    if (exePath) {
+      currentPaths[targetId] = exePath;
+    } else {
+      delete currentPaths[targetId];
+    }
+    await cfg.update('paths', currentPaths, vscode.ConfigurationTarget.Global);
+  }
+  clearDetectionCache();
+}
+
+async function selectAndSaveExecutable(target: IdeTargetConfig): Promise<string | undefined> {
+  const picked = await vscode.window.showOpenDialog({
+    canSelectMany: false,
+    openLabel: `选择 ${target.name} 可执行文件`,
+    filters: process.platform === 'win32'
+      ? { 'Executable': ['exe', 'cmd', 'bat'] }
+      : undefined,
+  });
+
+  if (!picked || picked.length === 0) {
+    return undefined;
+  }
+
+  const exePath = picked[0].fsPath;
+  await saveExecutableConfig(target.id, exePath);
+  return exePath;
+}
+
 async function promptAndSaveExecutable(target: IdeTargetConfig): Promise<string | undefined> {
   const action = await vscode.window.showWarningMessage(
     `未自动找到 ${target.name} 的可执行文件路径。是否手动选择其 .exe 文件并记住？`,
@@ -206,30 +241,7 @@ async function promptAndSaveExecutable(target: IdeTargetConfig): Promise<string 
     return undefined;
   }
 
-  const picked = await vscode.window.showOpenDialog({
-    canSelectMany: false,
-    openLabel: `选择 ${target.name} 可执行文件`,
-    filters: process.platform === 'win32'
-      ? { 'Executable': ['exe', 'cmd', 'bat'] }
-      : undefined,
-  });
-
-  if (!picked || picked.length === 0) {
-    return undefined;
-  }
-
-  const exePath = picked[0].fsPath;
-  const cfg = vscode.workspace.getConfiguration('ideSwitcher');
-  const isBuiltin = BUILTIN_TARGETS.some((t) => t.id === target.id);
-  if (isBuiltin) {
-    await cfg.update(`path.${target.id}`, exePath, vscode.ConfigurationTarget.Global);
-  } else {
-    const currentPaths = { ...cfg.get<Record<string, string>>('paths', {}) };
-    currentPaths[target.id] = exePath;
-    await cfg.update('paths', currentPaths, vscode.ConfigurationTarget.Global);
-  }
-  clearDetectionCache();
-  return exePath;
+  return selectAndSaveExecutable(target);
 }
 
 async function executeJump(
@@ -526,9 +538,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   );
 
-  // 命令 3：快捷打开路径配置
-  const configureDisposable = vscode.commands.registerCommand('ideSwitcher.configurePaths', () => {
-    vscode.commands.executeCommand('workbench.action.openSettings', 'ideSwitcher');
+  // 命令 3：交互式查看与配置 IDE 路径
+  const configureDisposable = vscode.commands.registerCommand('ideSwitcher.configurePaths', async () => {
+    await openPathConfigurationWizard(context, currentHostId);
   });
 
   // 命令 4：快捷打开快捷键设置并自动过滤 IDE Switcher
@@ -546,4 +558,107 @@ export function activate(context: vscode.ExtensionContext): void {
 
 export function deactivate(): void {
   // 无需额外清理
+}
+
+interface PathWizardItem extends vscode.QuickPickItem {
+  action: 'target' | 'redetect' | 'openSettings';
+  target?: IdeTargetConfig & { detected: boolean };
+  manualPath?: string;
+}
+
+async function openPathConfigurationWizard(
+  extContext: vscode.ExtensionContext,
+  currentHostId?: string
+): Promise<void> {
+  const cfg = getConfig();
+  const targets = await getTargetsWithCache(extContext, cfg.paths, cfg.customTargets, currentHostId);
+
+  const items: PathWizardItem[] = targets.map((t) => {
+    const manualPath = cfg.paths[t.id]?.trim();
+    if (manualPath) {
+      return {
+        label: `$(pin) ${t.name}`,
+        description: `已手动指定: ${manualPath}`,
+        action: 'target',
+        target: t,
+        manualPath,
+      };
+    }
+    if (t.detected) {
+      return {
+        label: `$(check) ${t.name}`,
+        description: `自动探测: ${t.executable}`,
+        action: 'target',
+        target: t,
+      };
+    }
+    return {
+      label: `$(warning) ${t.name}`,
+      description: '未探测到（点击手动选择可执行文件）',
+      action: 'target',
+      target: t,
+    };
+  });
+
+  items.push(
+    { label: '', kind: vscode.QuickPickItemKind.Separator, action: 'redetect' },
+    {
+      label: '$(sync) 重新探测本机 IDE 路径',
+      description: '清除缓存并重新扫描 PATH 与安装目录',
+      action: 'redetect',
+    },
+    {
+      label: '$(gear) 打开 Settings 设置页',
+      description: '在原生设置界面中查看或编辑 JSON',
+      action: 'openSettings',
+    }
+  );
+
+  const picked = await vscode.window.showQuickPick(items, {
+    title: 'IDE Switcher: 查看与配置 IDE 路径',
+    placeHolder: '查看当前自动探测状态，或选中某项手动指定可执行文件',
+  });
+  if (!picked) {
+    return;
+  }
+
+  if (picked.action === 'openSettings') {
+    await vscode.commands.executeCommand('workbench.action.openSettings', 'ideSwitcher');
+    return;
+  }
+
+  if (picked.action === 'redetect') {
+    clearDetectionCache();
+    await extContext.globalState.update(DETECTED_CACHE_KEY, {});
+    await openPathConfigurationWizard(extContext, currentHostId);
+    return;
+  }
+
+  const target = picked.target;
+  if (!target) {
+    return;
+  }
+
+  if (picked.manualPath) {
+    const choice = await vscode.window.showQuickPick(
+      [
+        { label: '$(folder-opened) 重新选择可执行文件', id: 'pick' },
+        { label: '$(discard) 清除手动配置（恢复自动探测）', id: 'clear' },
+      ],
+      { placeHolder: `${target.name} 当前使用手动路径: ${picked.manualPath}` }
+    );
+    if (!choice) {
+      return;
+    }
+    if (choice.id === 'clear') {
+      await saveExecutableConfig(target.id, undefined);
+      vscode.window.showInformationMessage(`已清除 ${target.name} 的手动路径，恢复自动探测。`);
+      return;
+    }
+  }
+
+  const saved = await selectAndSaveExecutable(target);
+  if (saved) {
+    vscode.window.showInformationMessage(`已保存 ${target.name} 路径: ${saved}`);
+  }
 }

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("java")
     id("org.jetbrains.kotlin.jvm") version "2.1.0"
@@ -14,9 +16,23 @@ repositories {
     }
 }
 
+fun localProperty(name: String): String? {
+    val fromGradle = providers.gradleProperty(name).orNull
+    if (!fromGradle.isNullOrBlank()) {
+        return fromGradle
+    }
+    val localFile = file("gradle.properties.local")
+    if (!localFile.exists()) {
+        return null
+    }
+    val props = Properties()
+    localFile.reader(Charsets.UTF_8).use { props.load(it) }
+    return props.getProperty(name)?.takeIf { it.isNotEmpty() }
+}
+
 dependencies {
     intellijPlatform {
-        val localIdePath = providers.gradleProperty("localIdePath").orNull
+        val localIdePath = localProperty("localIdePath")
         if (!localIdePath.isNullOrBlank() && file(localIdePath).exists()) {
             local(localIdePath)
         } else {
@@ -35,7 +51,7 @@ kotlin {
 intellijPlatform {
     pluginConfiguration {
         id = "com.ideswitcher.plugin"
-        name = "IDE Switcher (Antigravity / Cursor / VS Code)"
+        name = "IDE Switcher"
         version = project.version.toString()
         description = "在 JetBrains（IDEA / PyCharm 等）与 Antigravity IDE、Cursor、VS Code 之间一键打开当前文件并精准定位行号列号。"
         ideaVersion {

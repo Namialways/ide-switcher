@@ -10,6 +10,7 @@ import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.options.ex.Settings
 import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.ui.SimpleListCellRenderer
@@ -128,7 +129,12 @@ class SwitcherSettingsConfigurable : Configurable {
                     button("重新探测本机路径") {
                         refreshDetectedPlaceholders(forceRedetect = true)
                     }
-                    comment("路径留空时自动从 PATH 与 Windows 注册表探测，灰色文字为当前探测结果。")
+                    val detectHint = if (SystemInfo.isWindows) {
+                        "路径留空时自动从 PATH 与 Windows 注册表探测，灰色文字为当前探测结果。"
+                    } else {
+                        "路径留空时自动从 PATH 与常见安装目录探测，灰色文字为当前探测结果。"
+                    }
+                    comment(detectHint)
                 }
             }
 

@@ -1,6 +1,6 @@
 <idea-plugin>
     <id>com.ideswitcher.plugin</id>
-    <name>IDE Switcher (Antigravity / Cursor / VS Code)</name>
+    <name>IDE Switcher</name>
     <vendor>local-dev</vendor>
 
     <description><![CDATA[
