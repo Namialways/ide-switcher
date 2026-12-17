@@ -1,0 +1,157 @@
+name: Publish to Stores
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要转正并发布到商店的 GitHub Release tag（例如 v1.0.12）"
+        required: true
+        type: string
+      publish_openvsx:
+        description: "发布 .vsix 到 Open VSX（OIDC 无密钥）"
+        required: false
+        default: true
+        type: boolean
+      publish_jetbrains:
+        description: "发布 .zip 到 JetBrains Marketplace"
+        required: false
+        default: true
+        type: boolean
+      promote_github_release:
+        description: "将 GitHub 上该 Release 从前瞻版（Pre-release）转为正式版（Latest）"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-stores-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >
+      github.repository == 'Namialways/ide-switcher' &&
+      github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Validate inputs
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          DO_OPENVSX: ${{ inputs.publish_openvsx }}
+          DO_JETBRAINS: ${{ inputs.publish_jetbrains }}
+          DO_PROMOTE: ${{ inputs.promote_github_release }}
+        run: |
+          TAG="$(echo "$INPUT_TAG" | xargs)"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag 必须为 vX.Y.Z 格式，例如 v1.0.12，当前收到: ${TAG}"
+            exit 1
+          fi
+          if [[ "$DO_OPENVSX" != "true" && "$DO_JETBRAINS" != "true" && "$DO_PROMOTE" != "true" ]]; then
+            echo "::error::请至少勾选一个操作项。"
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Download release assets from GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DO_OPENVSX: ${{ inputs.publish_openvsx }}
+          DO_JETBRAINS: ${{ inputs.publish_jetbrains }}
+        run: |
+          mkdir -p release-assets
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir release-assets \
+            --pattern "*.vsix" \
+            --pattern "*.zip"
+          ls -la release-assets
+
+          if [[ "$DO_OPENVSX" == "true" ]]; then
+            VSIX_FILE="release-assets/ide-switcher-${VERSION}.vsix"
+            if [[ ! -f "$VSIX_FILE" ]]; then
+              echo "::error::未在 Release ${TAG} 中找到 ${VSIX_FILE}"
+              exit 1
+            fi
+          fi
+
+          if [[ "$DO_JETBRAINS" == "true" ]]; then
+            ZIP_FILE="release-assets/ide-switcher-jetbrains-${VERSION}.zip"
+            if [[ ! -f "$ZIP_FILE" ]]; then
+              echo "::error::未在 Release ${TAG} 中找到 ${ZIP_FILE}"
+              exit 1
+            fi
+          fi
+
+      - name: Setup Node.js
+        if: ${{ inputs.publish_openvsx }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Publish to Open VSX (OIDC Trusted Publishing)
+        if: ${{ inputs.publish_openvsx }}
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          VSIX_FILE="release-assets/ide-switcher-${VERSION}.vsix"
+          npx --yes ovsx@latest publish "$VSIX_FILE" --trusted-publishing
+
+      - name: Publish to JetBrains Marketplace
+        if: ${{ inputs.publish_jetbrains }}
+        env:
+          JETBRAINS_TOKEN: ${{ secrets.JETBRAINS_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if [[ -z "$JETBRAINS_TOKEN" ]]; then
+            echo "::error::未配置 environment secret: JETBRAINS_TOKEN"
+            exit 1
+          fi
+          ZIP_FILE="release-assets/ide-switcher-jetbrains-${VERSION}.zip"
+          curl --fail-with-body -sS \
+            --header "Authorization: Bearer ${JETBRAINS_TOKEN}" \
+            -F "xmlId=com.ideswitcher.plugin" \
+            -F "file=@${ZIP_FILE}" \
+            https://plugins.jetbrains.com/api/updates/upload
+
+      - name: Promote GitHub Release to Latest
+        if: ${{ inputs.promote_github_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          gh release edit "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --prerelease=false \
+            --latest
+
+      - name: Write publish summary
+        if: always()
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DO_OPENVSX: ${{ inputs.publish_openvsx }}
+          DO_JETBRAINS: ${{ inputs.publish_jetbrains }}
+          DO_PROMOTE: ${{ inputs.promote_github_release }}
+        run: |
+          {
+            echo "## Publish Summary (\`${TAG}\`)"
+            echo ""
+            echo "- **Open VSX (OIDC)**: \`${DO_OPENVSX}\`"
+            echo "- **JetBrains Marketplace**: \`${DO_JETBRAINS}\`"
+            echo "- **GitHub Release 转正为 Latest**: \`${DO_PROMOTE}\`"
+            echo ""
+            echo "### VS Code Marketplace（按需手动同步）"
+            echo "如果本次也更新了 VS Code 端，可直接从 [Release ${TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}) 下载 \`ide-switcher-${VERSION}.vsix\`，上传至 [Visual Studio Marketplace 管理后台](https://marketplace.visualstudio.com/manage)。"
+          } >> "$GITHUB_STEP_SUMMARY"
