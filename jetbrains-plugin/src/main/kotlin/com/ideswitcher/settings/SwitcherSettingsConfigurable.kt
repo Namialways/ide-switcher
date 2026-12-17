@@ -5,6 +5,7 @@ import com.ideswitcher.core.IdeDetector
 import com.intellij.ide.DataManager
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.options.ShowSettingsUtil
@@ -60,10 +61,18 @@ class SwitcherSettingsConfigurable : Configurable {
     private var rootPanel: JComponent? = null
 
     private fun createPathField(): TextFieldWithBrowseButton {
-        val field = TextFieldWithBrowseButton()
-        val descriptor = FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor()
-        field.addBrowseFolderListener(null, descriptor)
-        return field
+        return TextFieldWithBrowseButton().also(::attachSingleFileChooser)
+    }
+
+    private companion object {
+        fun attachSingleFileChooser(field: TextFieldWithBrowseButton) {
+            val descriptor = FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor()
+            field.addActionListener {
+                FileChooser.chooseFile(descriptor, null, null) { file ->
+                    field.text = file.presentableUrl
+                }
+            }
+        }
     }
 
     override fun getDisplayName(): String = "IDE Switcher"
@@ -337,8 +346,7 @@ class SwitcherSettingsConfigurable : Configurable {
         }
         private val exeField = TextFieldWithBrowseButton().apply {
             text = initial?.executable.orEmpty()
-            val descriptor = FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor()
-            addBrowseFolderListener(null, descriptor)
+            attachSingleFileChooser(this)
         }
 
         init {

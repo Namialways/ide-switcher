@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.ideswitcher"
-version = "1.0.10"
+version = "1.0.11"
 
 repositories {
     mavenCentral()
@@ -78,6 +78,10 @@ intellijPlatform {
             </ul>
         """.trimIndent()
         changeNotes = """
+            <h3>1.0.11</h3>
+            <ul>
+                <li>Fixed binary compatibility on JetBrains 2024.2 (build 242) when opening the file chooser in Settings.</li>
+            </ul>
             <h3>1.0.10</h3>
             <ul>
                 <li>Unified plugin display name to <b>IDE Switcher</b> across JetBrains and VS Code ecosystems.</li>
