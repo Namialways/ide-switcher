@@ -14,7 +14,7 @@
 
 | 端 | 文件 | 安装方式 |
 | --- | --- | --- |
-| Antigravity / Cursor / VS Code | `ide-switcher-x.y.z.vsix` | 扩展面板（`Ctrl+Shift+X`）→ `...` → **Install from VSIX...** |
+| Antigravity / Cursor / VS Code / WorkBuddy | `ide-switcher-x.y.z.vsix` | 扩展面板（`Ctrl+Shift+X`）→ `...` → **Install from VSIX...** |
 | JetBrains（2024.2+） | `ide-switcher-jetbrains-x.y.z.zip` | **Settings → Plugins → 齿轮 → Install Plugin from Disk...** |
 
 ## 快捷键
@@ -26,7 +26,7 @@
 | 一键跳转（默认 / 智能推荐 / 上次目标） | `Ctrl+Alt+1` | `Cmd+Alt+1` |
 | 选择目标 IDE | `Ctrl+Alt+2` | `Cmd+Alt+2` |
 
-也可在编辑器右键菜单、项目树右键菜单中使用。
+也可在编辑器右上角/主工具栏一键按钮、底部状态栏、编辑器右键菜单与项目树右键菜单中使用。
 
 **修改快捷键**
 
@@ -35,17 +35,19 @@
 
 ## 功能概览
 
-- **精准定位**：自动处理 0-based / 1-based 行列差异
-- **保留项目上下文**：同时传入项目根与当前文件，避免只打开孤立单文件
+- **精准定位**：自动处理 0-based / 1-based 行列差异，支持 Jupyter Notebook 单元格精准定位
+- **一键可视化入口**：VS Code 端提供编辑器标题栏右上角图标与底部状态栏按钮；JetBrains 端提供主工具栏右上角一键跳转图标（均可在设置中关闭）
+- **按项目记住目标**：`上次使用的目标 IDE` 按项目根目录独立记忆，跨项目切换不串台
+- **保留项目上下文与友好降级**：同时传入项目根与当前文件；Git Diff 视图自动还原真实本地文件，`untitled`/反编译/虚拟视图友好降级打开项目根
 - **跳转前自动保存**：减少两端内容与行号不同步
-- **自动探测路径**：按「手动配置 → PATH → 注册表（Windows）→ 常见目录」查找常用 IDE；`.cmd` / `.bat` 会解析为真实可执行文件
-- **智能推荐**：按文件类型与项目标志（如 `pom.xml` / `build.gradle` → IDEA，`pyproject.toml` / `requirements.txt` → PyCharm）推荐目标
-- **自定义目标**：可添加 WebStorm、GoLand、Windsurf 等其它外部 IDE
-- **防卡顿**：路径缓存、后台启动、短时防连按，降低低配机器上的卡顿与重复启动
+- **自动探测路径（含 JetBrains Toolbox）**：按「手动配置 → PATH → 注册表（Windows）→ JetBrains Toolbox → 常见目录」查找内置 IDE（IDEA / PyCharm / WebStorm / GoLand / Android Studio / Antigravity / Cursor / VS Code / WorkBuddy）
+- **智能推荐**：按文件类型与项目标志自动匹配 IDEA / PyCharm / WebStorm / GoLand / Android Studio，未安装时自动回退到本机可用 JetBrains IDE
+- **自定义目标**：可添加 Windsurf、Trae 等任意兼容 CLI 参数的外部 IDE
+- **流畅体验**：路径缓存、Windows 窗口自动前置激活（缓解任务栏闪烁）、短时防连按
 
 ## 要求
 
-- **VS Code 系**：VS Code / Cursor / Antigravity 等兼容 VS Code 扩展的编辑器（`engines.vscode` ≥ 1.85）
+- **VS Code 系**：VS Code / Cursor / Antigravity / WorkBuddy 等兼容 VS Code 扩展的编辑器（`engines.vscode` ≥ 1.85）
 - **JetBrains**：IntelliJ 平台 IDE 2024.2+（`sinceBuild` 242）
 - 本机已安装并希望互跳的目标 IDE
 

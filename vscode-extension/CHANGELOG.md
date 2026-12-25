@@ -2,6 +2,17 @@
 
 All notable changes to the **IDE Switcher** extension will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- Built-in support for **WorkBuddy**, **WebStorm**, **GoLand**, and **Android Studio**, plus expanded smart target recommendations with automatic fallback to installed JetBrains IDEs.
+- One-click Quick Switch icon button in the editor title bar (toggleable via `ideSwitcher.showEditorTitleButton`).
+- Per-project `lastUsed` target memory (remembers the last target IDE per project root).
+- Enhanced **JetBrains Toolbox** executable detection on Windows, macOS, and Linux.
+- Windows foreground window activation helper to reduce taskbar-only flashing when switching to an already-open IDE.
+- Graceful degradation for special editor views: resolves real local files from Git Diff views, and degrades `untitled` / virtual views to opening the project root with clear status messages.
+- Demo GIF embedded in README.
+
 ## [1.0.11]
 
 ### Changed
