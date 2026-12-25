@@ -359,20 +359,21 @@ async function executeJump(
 
 /**
  * 尝试消费通用握手文件并在任意 Notebook 编辑器中精准定位到对应 Cell 与行列。
+ * 先确认 Cells 已解析就绪再消费删除握手文件，避免冷启动加载中提前删掉导致定位失败。
  */
-async function tryApplyNotebookHandoff(notebookEditor: vscode.NotebookEditor | undefined): Promise<void> {
+async function tryApplyNotebookHandoff(notebookEditor: vscode.NotebookEditor | undefined): Promise<boolean> {
   if (!notebookEditor || notebookEditor.notebook.uri.scheme !== 'file') {
-    return;
-  }
-
-  const handoff = consumeMatchingHandoff(notebookEditor.notebook.uri.fsPath);
-  if (!handoff) {
-    return;
+    return false;
   }
 
   const cells = notebookEditor.notebook.getCells();
   if (cells.length === 0) {
-    return;
+    return false;
+  }
+
+  const handoff = consumeMatchingHandoff(notebookEditor.notebook.uri.fsPath);
+  if (!handoff) {
+    return false;
   }
 
   const cellLinesList = cells.map((cell) => {
@@ -386,26 +387,54 @@ async function tryApplyNotebookHandoff(notebookEditor: vscode.NotebookEditor | u
 
   const match = matchNotebookCellLine(cellLinesList, handoff);
   if (!match) {
-    return;
+    return false;
   }
 
-  const range = new vscode.NotebookRange(match.cellIndex, match.cellIndex + 1);
-  notebookEditor.selections = [range];
-  notebookEditor.revealRange(range, vscode.NotebookEditorRevealType.InCenter);
+  const applySelection = async () => {
+    const range = new vscode.NotebookRange(match.cellIndex, match.cellIndex + 1);
+    notebookEditor.selections = [range];
+    notebookEditor.revealRange(range, vscode.NotebookEditorRevealType.InCenter);
 
-  const targetCell = cells[match.cellIndex];
-  if (targetCell) {
-    const pos = new vscode.Position(match.lineInCell, match.column);
-    try {
-      await vscode.window.showTextDocument(targetCell.document, {
-        selection: new vscode.Range(pos, pos),
-        preview: false,
-        preserveFocus: false,
-      });
-    } catch {
-      // Markdown Cell 未进入编辑态时 showTextDocument 可能忽略，保留 Cell 选中与滚动即可
+    const targetCell = cells[match.cellIndex];
+    if (targetCell) {
+      const pos = new vscode.Position(match.lineInCell, match.column);
+      try {
+        await vscode.window.showTextDocument(targetCell.document, {
+          selection: new vscode.Range(pos, pos),
+          preview: false,
+          preserveFocus: false,
+        });
+      } catch {
+        // Markdown Cell 未进入编辑态时 showTextDocument 可能忽略，保留 Cell 选中与滚动即可
+      }
     }
-  }
+  };
+
+  await applySelection();
+  // 冷启动时 Notebook 视口可能稍后完成布局，350ms 后复核一次滚动落位
+  setTimeout(() => {
+    if (vscode.window.activeNotebookEditor === notebookEditor) {
+      const range = new vscode.NotebookRange(match.cellIndex, match.cellIndex + 1);
+      notebookEditor.revealRange(range, vscode.NotebookEditorRevealType.InCenter);
+    }
+  }, 350);
+
+  return true;
+}
+
+function tryApplyNotebookHandoffWithRetry(notebookEditor: vscode.NotebookEditor | undefined): void {
+  void tryApplyNotebookHandoff(notebookEditor).then((applied) => {
+    if (applied) {
+      return;
+    }
+    // 冷启动时 Notebook Cells 可能晚于事件完成解析，做两次短延迟复检
+    for (const delay of [350, 1200]) {
+      setTimeout(() => {
+        const target = notebookEditor ?? vscode.window.activeNotebookEditor;
+        void tryApplyNotebookHandoff(target);
+      }, delay);
+    }
+  });
 }
 
 async function getSingleTargetWithCache(
@@ -494,19 +523,25 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   );
 
-  // 监听 Notebook 切换与窗口重新聚焦，消费通用跨 IDE 握手文件（零轮询、零常驻开销）
+  // 监听 Notebook 切换、打开与窗口重新聚焦，消费通用跨 IDE 握手文件（零轮询、零常驻开销）
   context.subscriptions.push(
     vscode.window.onDidChangeActiveNotebookEditor((nbEditor) => {
-      void tryApplyNotebookHandoff(nbEditor);
+      tryApplyNotebookHandoffWithRetry(nbEditor);
+    }),
+    vscode.workspace.onDidOpenNotebookDocument((nbDoc) => {
+      const matchedEditor = vscode.window.visibleNotebookEditors.find(
+        (ed) => ed.notebook.uri.toString() === nbDoc.uri.toString()
+      );
+      tryApplyNotebookHandoffWithRetry(matchedEditor ?? vscode.window.activeNotebookEditor);
     }),
     vscode.window.onDidChangeWindowState((state) => {
       if (state.focused) {
-        void tryApplyNotebookHandoff(vscode.window.activeNotebookEditor);
+        tryApplyNotebookHandoffWithRetry(vscode.window.activeNotebookEditor);
       }
     })
   );
-  // 冷启动直接打开目标 Notebook 时也尝试消费一次
-  void tryApplyNotebookHandoff(vscode.window.activeNotebookEditor);
+  // 冷启动直接打开目标 Notebook 时也尝试消费（含短暂延迟复检，避免 Cells 尚未加载完）
+  tryApplyNotebookHandoffWithRetry(vscode.window.activeNotebookEditor);
 
   // 命令 1：一键跳转到默认 / 智能推荐 IDE（优先按需探测单个目标，零冗余扫描）
   const quickSwitchDisposable = vscode.commands.registerCommand(

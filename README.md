@@ -4,7 +4,7 @@
 
 ![IDE Switcher Demo](vscode-extension/media/demo.gif)
 
-两端都需要安装对应插件；适合在 AI 编辑器里写代码、在 JetBrains 里调试/重构的双向工作流。
+单侧安装即可单向精准跳转普通代码文件；两端都安装可获得**双向互跳**与 **Jupyter Notebook（`.ipynb`）单元格精准同步**体验，适合在 AI 编辑器里写代码、在 JetBrains 里调试/重构的工作流。
 
 ## 安装
 

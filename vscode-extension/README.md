@@ -4,7 +4,7 @@ Switch seamlessly between **Antigravity IDE / Cursor / VS Code / WorkBuddy** and
 
 ![IDE Switcher Demo](https://raw.githubusercontent.com/Namialways/ide-switcher/master/vscode-extension/media/demo.gif)
 
-> Install the companion [JetBrains Plugin](https://github.com/Namialways/ide-switcher/releases/latest) for two-way switching.
+> Works standalone for one-way jumping on regular source files. Install the companion [JetBrains Plugin](https://github.com/Namialways/ide-switcher/releases/latest) for two-way switching and exact Jupyter Notebook (`.ipynb`) cell syncing.
 
 ## Keybindings
 
@@ -34,7 +34,7 @@ You can customize shortcuts in Keyboard Shortcuts (`Ctrl+K Ctrl+S`) by searching
 
 在 **Antigravity IDE / Cursor / VS Code / WorkBuddy** 与 **JetBrains**（IntelliJ IDEA、PyCharm、WebStorm、GoLand、Android Studio 等）之间一键跳转当前文件，并精准定位到原来的行号与列号。
 
-> 需同时安装 [JetBrains 端插件](https://github.com/Namialways/ide-switcher/releases/latest) 才能实现双向互跳。
+> 单侧安装即可对普通代码文件实现单向精准跳转；同时安装 [JetBrains 端插件](https://github.com/Namialways/ide-switcher/releases/latest) 可获得双向互跳与 `.ipynb` 单元格精准定位。
 
 ## 快捷键
 

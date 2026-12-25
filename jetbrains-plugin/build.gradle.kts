@@ -71,7 +71,7 @@ intellijPlatform {
                 <li><code>Ctrl+Alt+1</code> (macOS: <code>Cmd+Alt+1</code>) — Quick Switch to default / per-project last-used IDE</li>
                 <li><code>Ctrl+Alt+2</code> (macOS: <code>Cmd+Alt+2</code>) — Choose target IDE</li>
             </ul>
-            <p><i>Install the companion extension in Antigravity IDE / Cursor / VS Code / WorkBuddy for two-way switching.</i></p>
+            <p><i>Works standalone for one-way jumping on regular source files. Install the companion extension in Antigravity IDE / Cursor / VS Code / WorkBuddy for two-way switching and exact Jupyter Notebook (.ipynb) cell syncing.</i></p>
             <hr/>
             <p>在 <b>JetBrains IDE</b>（IntelliJ IDEA、PyCharm、WebStorm、GoLand、Android Studio 等）与 <b>Antigravity IDE / Cursor / VS Code / WorkBuddy</b> 之间一键跳转当前文件，并精准定位到行号与列号。</p>
             <ul>
@@ -82,13 +82,14 @@ intellijPlatform {
             </ul>
         """.trimIndent()
         changeNotes = """
-            <h3>Unreleased (Next Release)</h3>
+            <h3>1.0.13</h3>
             <ul>
                 <li>Added built-in <b>WorkBuddy</b> support and macOS common application path detection.</li>
                 <li>Added one-click Quick Switch icon button in the main toolbar (configurable in Settings).</li>
                 <li>Added per-project <code>lastUsed</code> target IDE memory with global fallback.</li>
                 <li>Added Windows foreground window activation helper to reduce taskbar flashing.</li>
                 <li>Added clear status bar tips when degrading non-local (read-only/decompiled/Diff) views to project root.</li>
+                <li>Improved cold-start <code>.ipynb</code> cursor sync reliability: extended handoff TTL to 45s, added <code>fileOpened</code> listener with retry, and verified document readiness before consuming handoff.</li>
             </ul>
             <p><b>最新更新内容：</b></p>
             <ul>
@@ -96,6 +97,7 @@ intellijPlatform {
                 <li>主工具栏右上角新增一键跳转图标按钮（可在设置页开关）。</li>
                 <li>支持按项目根目录独立记住上次使用的目标 IDE。</li>
                 <li>新增 Windows 窗口前置激活辅助与非本地视图友好降级提示。</li>
+                <li>修复冷启动目标 IDE 打开 <code>.ipynb</code> 时定位失效的问题（握手有效期延长至 45 秒并补全 <code>fileOpened</code> 就绪校验与复核）。</li>
             </ul>
             <h3>1.0.11</h3>
             <ul>

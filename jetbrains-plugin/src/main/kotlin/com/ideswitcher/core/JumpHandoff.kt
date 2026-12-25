@@ -22,7 +22,8 @@ data class DocumentMatchResult(
 object JumpHandoff {
 
     const val HANDOFF_FILE_NAME = "ide-switcher-handoff.json"
-    const val HANDOFF_TTL_MS = 8000L
+    /** 45 秒有效期：覆盖冷启动目标 IDE 并加载 Notebook/项目的耗时（精确匹配路径且消费即删） */
+    const val HANDOFF_TTL_MS = 45_000L
 
     fun getHandoffFile(): File = File(System.getProperty("java.io.tmpdir"), HANDOFF_FILE_NAME)
 

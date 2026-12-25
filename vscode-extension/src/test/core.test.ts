@@ -245,7 +245,7 @@ test('writeJumpHandoff and consumeMatchingHandoff match normalized paths, delete
       assert.strictEqual(fs.existsSync(tmpFile), false);
     }
 
-    // 超过 8 秒 TTL 应返回 undefined 并自动清理
+    // 冷启动 15 秒内仍应有效；超过 45 秒 TTL 应返回 undefined 并自动清理
     writeJumpHandoff(
       {
         filePath: crossPlatformPath,
@@ -259,7 +259,23 @@ test('writeJumpHandoff and consumeMatchingHandoff match normalized paths, delete
       },
       tmpFile
     );
-    const expired = consumeMatchingHandoff(crossPlatformPath, now + 10_000, tmpFile);
+    const coldStartHit = consumeMatchingHandoff(crossPlatformPath, now + 15_000, tmpFile);
+    assert.ok(coldStartHit);
+
+    writeJumpHandoff(
+      {
+        filePath: crossPlatformPath,
+        line: 1,
+        column: 0,
+        totalLines: 10,
+        lineText: 'x = 1',
+        prevLine: '',
+        nextLine: '',
+        timestamp: now,
+      },
+      tmpFile
+    );
+    const expired = consumeMatchingHandoff(crossPlatformPath, now + 50_000, tmpFile);
     assert.strictEqual(expired, undefined);
     assert.strictEqual(fs.existsSync(tmpFile), false);
   } finally {

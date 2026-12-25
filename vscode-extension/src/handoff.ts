@@ -23,7 +23,8 @@ export interface CellMatchResult {
 }
 
 export const HANDOFF_FILE_NAME = 'ide-switcher-handoff.json';
-export const HANDOFF_TTL_MS = 8000;
+/** 45 秒有效期：覆盖冷启动目标 IDE 并加载 Notebook/项目的耗时（精确匹配路径且消费即删） */
+export const HANDOFF_TTL_MS = 45_000;
 
 export function getHandoffFilePath(): string {
   return path.join(os.tmpdir(), HANDOFF_FILE_NAME);
@@ -38,7 +39,7 @@ export function normalizePathForCompare(p: string): string {
 }
 
 /**
- * 写入通用跳转握手文件（供对端 IDE 消费，8 秒内有效）。
+ * 写入通用跳转握手文件（供对端 IDE 消费，45 秒内有效）。
  */
 export function writeJumpHandoff(
   payload: JumpHandoffPayload,

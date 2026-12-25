@@ -173,9 +173,29 @@ class IdeLauncherTest {
                 ),
                 tmpFile
             )
+            val coldStartHit = JumpHandoff.consumeMatching(
+                targetFilePath = crossPlatformPath,
+                now = now + 15_000L,
+                targetFile = tmpFile
+            )
+            assertEquals(1, coldStartHit?.line)
+
+            JumpHandoff.write(
+                JumpHandoffPayload(
+                    filePath = crossPlatformPath,
+                    line = 1,
+                    column = 0,
+                    totalLines = 10,
+                    lineText = "x = 1",
+                    prevLine = "",
+                    nextLine = "",
+                    timestamp = now
+                ),
+                tmpFile
+            )
             val expired = JumpHandoff.consumeMatching(
                 targetFilePath = crossPlatformPath,
-                now = now + 10_000L,
+                now = now + 50_000L,
                 targetFile = tmpFile
             )
             assertEquals(null, expired)

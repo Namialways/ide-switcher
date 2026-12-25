@@ -39,24 +39,27 @@ object HandoffApplier {
         if (!file.isInLocalFileSystem) return false
 
         val editor = resolveEditor(fem, explicitEditor) ?: return false
+        if (editor.isDisposed || editor.document.lineCount <= 0) return false
         val handoff = JumpHandoff.consumeMatching(file.path) ?: return false
 
         applyToEditor(editor, handoff)
 
-        // 350ms 后复核落位，确保晚于 PyCharm 自身异步 CLI 文件打开/聚焦完成
+        // 冷启动时 IDE 自身异步 CLI 处理或上次光标恢复可能晚于首次定位，在 350ms 与 1000ms 各复核落位一次
         settleAlarm.cancelAllRequests()
-        settleAlarm.addRequest({
-            if (project.isDisposed) return@addRequest
-            val currentFem = FileEditorManager.getInstance(project)
-            val currentFile = currentFem.selectedFiles.firstOrNull() ?: return@addRequest
-            if (JumpHandoff.normalizePathForCompare(currentFile.path) !=
-                JumpHandoff.normalizePathForCompare(handoff.filePath)
-            ) {
-                return@addRequest
-            }
-            val currentEditor = resolveEditor(currentFem, null) ?: return@addRequest
-            applyToEditor(currentEditor, handoff)
-        }, 350)
+        for (delay in listOf(350, 1000)) {
+            settleAlarm.addRequest({
+                if (project.isDisposed) return@addRequest
+                val currentFem = FileEditorManager.getInstance(project)
+                val currentFile = currentFem.selectedFiles.firstOrNull() ?: return@addRequest
+                if (JumpHandoff.normalizePathForCompare(currentFile.path) !=
+                    JumpHandoff.normalizePathForCompare(handoff.filePath)
+                ) {
+                    return@addRequest
+                }
+                val currentEditor = resolveEditor(currentFem, null) ?: return@addRequest
+                applyToEditor(currentEditor, handoff)
+            }, delay)
+        }
 
         return true
     }
@@ -94,6 +97,31 @@ object HandoffApplier {
 }
 
 class HandoffFileEditorListener : FileEditorManagerListener {
+    private val openRetryAlarm: Alarm by lazy {
+        Alarm(Alarm.ThreadToUse.SWING_THREAD, SwitcherSettingsState.getInstance())
+    }
+
+    override fun fileOpened(source: FileEditorManager, file: VirtualFile) {
+        if (!JumpHandoff.getHandoffFile().isFile) return
+        val project = source.project
+        ApplicationManager.getApplication().invokeLater {
+            if (HandoffApplier.tryApply(project, file, source.getSelectedEditor(file))) return@invokeLater
+            // 冷启动打开 .ipynb 时，Notebook 编辑器内容可能稍后才填充完成，延迟复检
+            openRetryAlarm.cancelAllRequests()
+            openRetryAlarm.addRequest({
+                if (!project.isDisposed && !HandoffApplier.tryApply(project, file, source.getSelectedEditor(file)) &&
+                    JumpHandoff.getHandoffFile().isFile
+                ) {
+                    openRetryAlarm.addRequest({
+                        if (!project.isDisposed) {
+                            HandoffApplier.tryApply(project, file, source.getSelectedEditor(file))
+                        }
+                    }, 700)
+                }
+            }, 350)
+        }
+    }
+
     override fun selectionChanged(event: FileEditorManagerEvent) {
         val project = event.manager.project
         ApplicationManager.getApplication().invokeLater {
