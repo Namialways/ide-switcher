@@ -81,15 +81,18 @@ test('buildLaunchSpec omits --line/--column for JetBrains when omitCliLineCol is
   ]);
 });
 
-test('detectCurrentHostId identifies Antigravity, Cursor, and VS Code', () => {
+test('detectCurrentHostId identifies Antigravity, Cursor, VS Code, and WorkBuddy', () => {
   assert.strictEqual(detectCurrentHostId('Antigravity IDE'), 'antigravity');
   assert.strictEqual(detectCurrentHostId('Cursor'), 'cursor');
   assert.strictEqual(detectCurrentHostId('Visual Studio Code'), 'vscode');
+  assert.strictEqual(detectCurrentHostId('WorkBuddy'), 'workbuddy');
 });
 
-test('recommendJetBrainsTarget infers IDEA vs PyCharm by file extension and project markers', () => {
+test('recommendJetBrainsTarget infers IDEA, PyCharm, WebStorm, GoLand, and Android Studio', () => {
   assert.strictEqual(recommendJetBrainsTarget(undefined, 'D:\\a\\script.py'), 'pycharm');
   assert.strictEqual(recommendJetBrainsTarget(undefined, 'D:\\a\\Main.java'), 'idea');
+  assert.strictEqual(recommendJetBrainsTarget(undefined, 'D:\\a\\main.go'), 'goland');
+  assert.strictEqual(recommendJetBrainsTarget(undefined, 'D:\\a\\App.tsx'), 'webstorm');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ide-switcher-test-'));
   try {
@@ -97,6 +100,24 @@ test('recommendJetBrainsTarget infers IDEA vs PyCharm by file extension and proj
     assert.strictEqual(recommendJetBrainsTarget(tmpDir, path.join(tmpDir, 'README.md')), 'pycharm');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  const goDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ide-switcher-go-'));
+  try {
+    fs.writeFileSync(path.join(goDir, 'go.mod'), 'module demo\n');
+    assert.strictEqual(recommendJetBrainsTarget(goDir, path.join(goDir, 'README.md')), 'goland');
+  } finally {
+    fs.rmSync(goDir, { recursive: true, force: true });
+  }
+
+  const androidDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ide-switcher-android-'));
+  try {
+    const manifestDir = path.join(androidDir, 'app', 'src', 'main');
+    fs.mkdirSync(manifestDir, { recursive: true });
+    fs.writeFileSync(path.join(manifestDir, 'AndroidManifest.xml'), '<manifest/>');
+    assert.strictEqual(recommendJetBrainsTarget(androidDir, path.join(androidDir, 'MainActivity.kt')), 'androidstudio');
+  } finally {
+    fs.rmSync(androidDir, { recursive: true, force: true });
   }
 });
 

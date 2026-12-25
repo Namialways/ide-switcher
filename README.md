@@ -1,6 +1,8 @@
 # IDE Switcher
 
-在 **JetBrains**（IntelliJ IDEA / PyCharm / WebStorm / GoLand 等）与 **Antigravity IDE / Cursor / VS Code** 之间一键跳转：打开同一文件，并定位到原来的**行号与列号**。
+在 **JetBrains**（IntelliJ IDEA / PyCharm / WebStorm / GoLand 等）与 **Antigravity IDE / Cursor / VS Code / WorkBuddy** 之间一键跳转：打开同一文件，并定位到原来的**行号与列号**。
+
+![IDE Switcher Demo](vscode-extension/media/demo.gif)
 
 两端都需要安装对应插件；适合在 AI 编辑器里写代码、在 JetBrains 里调试/重构的双向工作流。
 

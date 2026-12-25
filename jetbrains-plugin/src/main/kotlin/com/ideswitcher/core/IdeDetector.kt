@@ -25,6 +25,8 @@ object IdeDetector {
 
     fun isWindows(): Boolean = System.getProperty("os.name").lowercase().contains("win")
 
+    fun isMac(): Boolean = System.getProperty("os.name").lowercase().contains("mac")
+
     /**
      * 若路径在 Windows 下不是 .exe（如 .cmd/.bat 或无后缀的 POSIX shell 包装脚本），
      * 尽量解析其同级或上级的真实 .exe 路径，避免 error=193 与黑框闪烁。
@@ -117,11 +119,29 @@ object IdeDetector {
                     "antigravity" -> listOf("$localAppData\\Programs\\Antigravity IDE\\Antigravity IDE.exe")
                     "cursor" -> listOf("$localAppData\\Programs\\cursor\\Cursor.exe")
                     "vscode" -> listOf("$localAppData\\Programs\\Microsoft VS Code\\Code.exe")
+                    "workbuddy" -> listOf("$localAppData\\Programs\\WorkBuddy\\WorkBuddy.exe")
                     else -> emptyList()
                 }
                 for (p in fallbackPaths) {
                     if (File(p).isFile) return remember(p)
                 }
+            }
+        } else if (isMac()) {
+            val macPaths = when (meta.id) {
+                "antigravity" -> listOf(
+                    "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity",
+                    "/Applications/Antigravity.app/Contents/Resources/app/bin/antigravity"
+                )
+                "cursor" -> listOf("/Applications/Cursor.app/Contents/Resources/app/bin/cursor")
+                "vscode" -> listOf("/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code")
+                "workbuddy" -> listOf(
+                    "/Applications/WorkBuddy.app/Contents/Resources/app/bin/workbuddy",
+                    "/Applications/WorkBuddy.app/Contents/MacOS/WorkBuddy"
+                )
+                else -> emptyList()
+            }
+            for (p in macPaths) {
+                if (File(p).isFile) return remember(p)
             }
         }
 
@@ -174,7 +194,7 @@ object IdeDetector {
               'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
             )
             Get-ItemProperty ${'$'}paths -ErrorAction SilentlyContinue |
-              Where-Object { ${'$'}_.DisplayName -match 'Antigravity|Cursor|Visual Studio Code' } |
+              Where-Object { ${'$'}_.DisplayName -match 'Antigravity|Cursor|Visual Studio Code|WorkBuddy' } |
               ForEach-Object {
                 "{0}`t{1}`t{2}" -f (${'$'}_.DisplayName), (${'$'}_.InstallLocation), (${'$'}_.DisplayIcon)
               }

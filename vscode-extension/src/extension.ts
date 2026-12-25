@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import {
   consumeMatchingHandoff,
@@ -17,8 +18,50 @@ import {
 import { BUILTIN_TARGETS, IdeTargetConfig, JumpContext } from './types';
 
 const LAST_TARGET_KEY = 'ideSwitcher.lastTargetId';
+const LAST_TARGET_BY_PROJECT_KEY = 'ideSwitcher.lastTargetByProject';
 const DETECTED_CACHE_KEY = 'ideSwitcher.detectedPathCache';
 const launchCooldown = new LaunchCooldown(1500);
+
+function normalizeProjectKey(projectRoot?: string): string | undefined {
+  if (!projectRoot) {
+    return undefined;
+  }
+  const normalized = path.resolve(projectRoot).replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+function getLastTargetForProject(
+  extContext: vscode.ExtensionContext,
+  projectRoot?: string
+): string | undefined {
+  const key = normalizeProjectKey(projectRoot);
+  if (key) {
+    const map = extContext.globalState.get<Record<string, string>>(LAST_TARGET_BY_PROJECT_KEY);
+    if (map?.[key]) {
+      return map[key];
+    }
+  }
+  return extContext.globalState.get<string>(LAST_TARGET_KEY);
+}
+
+async function saveLastTargetForProject(
+  extContext: vscode.ExtensionContext,
+  targetId: string,
+  projectRoot?: string
+): Promise<void> {
+  await extContext.globalState.update(LAST_TARGET_KEY, targetId);
+  const key = normalizeProjectKey(projectRoot);
+  if (key) {
+    const prev = extContext.globalState.get<Record<string, string>>(LAST_TARGET_BY_PROJECT_KEY) ?? {};
+    const next = { ...prev, [key]: targetId };
+    // 防止无限增长，最多保留最近 100 个项目记录
+    const keys = Object.keys(next);
+    if (keys.length > 100) {
+      delete next[keys[0]];
+    }
+    await extContext.globalState.update(LAST_TARGET_BY_PROJECT_KEY, next);
+  }
+}
 
 function getConfig() {
   const cfg = vscode.workspace.getConfiguration('ideSwitcher');
@@ -156,10 +199,29 @@ async function collectJumpContext(
           notebookEditor?.notebook
         );
       }
+    } else if (targetUri.scheme === 'untitled') {
+      vscode.window.setStatusBarMessage(
+        'IDE Switcher: 当前为未保存的临时文件，已降级为打开项目根目录',
+        4500
+      );
+    } else if (
+      (targetUri.scheme === 'git' || targetUri.scheme === 'gitfs' || targetUri.scheme === 'pr') &&
+      targetUri.fsPath &&
+      fs.existsSync(targetUri.fsPath) &&
+      !fs.statSync(targetUri.fsPath).isDirectory()
+    ) {
+      // Git Diff / SCM 对比视图：自动还原真实本地文件与光标行列
+      filePath = targetUri.fsPath;
+      workspaceLookupUri = vscode.Uri.file(filePath);
+      if (editor && editor.document.uri.toString() === targetUri.toString()) {
+        zeroBasedLine = editor.selection.active.line;
+        zeroBasedColumn = editor.selection.active.character;
+        handoff = buildHandoffFromDocument(filePath, editor.document, zeroBasedLine, zeroBasedColumn);
+      }
     } else {
       vscode.window.setStatusBarMessage(
-        'IDE Switcher: 当前为非本地文件，已降级为打开项目根目录',
-        4000
+        `IDE Switcher: 当前为非本地视图（${targetUri.scheme}），已降级为打开项目根目录`,
+        4500
       );
     }
   }
@@ -173,7 +235,11 @@ async function collectJumpContext(
     (workspaceFolder?.uri.scheme === 'file' ? workspaceFolder.uri.fsPath : undefined);
 
   if (!filePath && !projectRoot) {
-    vscode.window.showWarningMessage('IDE Switcher: 未检测到本地文件或已打开的项目目录。');
+    if (targetUri?.scheme === 'untitled') {
+      vscode.window.showWarningMessage('IDE Switcher: 当前为未保存的临时文件且无已打开的项目目录，请先保存文件后再跳转。');
+    } else {
+      vscode.window.showWarningMessage('IDE Switcher: 未检测到本地文件或已打开的项目目录。');
+    }
     return undefined;
   }
 
@@ -281,9 +347,10 @@ async function executeJump(
     4500
   );
 
+  const projectName = jumpContext.projectRoot ? path.basename(jumpContext.projectRoot) : undefined;
   try {
-    await launchIde(spec);
-    await extContext.globalState.update(LAST_TARGET_KEY, target.id);
+    await launchIde(spec, projectName);
+    await saveLastTargetForProject(extContext, target.id, jumpContext.projectRoot);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     vscode.window.showErrorMessage(`IDE Switcher 启动 ${target.name} 失败: ${msg}`);
@@ -456,12 +523,13 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       let desiredId = cfg.defaultTarget;
+      const isSmartMode = desiredId === 'smart';
 
-      if (desiredId === 'smart') {
+      if (isSmartMode) {
         desiredId = recommendJetBrainsTarget(collected.context.projectRoot, collected.context.filePath);
       } else if (desiredId === 'lastUsed') {
         desiredId =
-          context.globalState.get<string>(LAST_TARGET_KEY) ??
+          getLastTargetForProject(context, collected.context.projectRoot) ??
           recommendJetBrainsTarget(collected.context.projectRoot, collected.context.filePath);
       }
 
@@ -473,7 +541,7 @@ export function activate(context: vscode.ExtensionContext): void {
         currentHostId
       );
 
-      // 若按需目标不可用（例如用户设为当前宿主自身或未探测到），再回退全量查找已安装目标
+      // 若按需目标不可用（例如推荐的 WebStorm/GoLand 未安装，或设为当前宿主自身），智能回退
       if (!target || !target.detected) {
         const allTargets = await getTargetsWithCache(
           context,
@@ -483,6 +551,7 @@ export function activate(context: vscode.ExtensionContext): void {
         );
         target =
           allTargets.find((t) => t.id === desiredId && t.detected) ??
+          (isSmartMode ? allTargets.find((t) => t.kind === 'jetbrains' && t.detected) : undefined) ??
           allTargets.find((t) => t.detected) ??
           target ??
           allTargets[0];

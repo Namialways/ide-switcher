@@ -36,29 +36,59 @@ export function detectCurrentHostId(appName: string): string | undefined {
   if (lower.includes('cursor')) {
     return 'cursor';
   }
+  if (lower.includes('workbuddy')) {
+    return 'workbuddy';
+  }
   if (lower.includes('visual studio code') || lower === 'code') {
     return 'vscode';
   }
   return undefined;
 }
 
+export type JetBrainsTargetId = 'idea' | 'pycharm' | 'webstorm' | 'goland' | 'androidstudio';
+
+function isAndroidProject(projectRoot: string): boolean {
+  if (fs.existsSync(path.join(projectRoot, 'app', 'src', 'main', 'AndroidManifest.xml'))) {
+    return true;
+  }
+  if (fs.existsSync(path.join(projectRoot, 'AndroidManifest.xml'))) {
+    return true;
+  }
+  return false;
+}
+
 /**
- * 根据项目根目录特征文件，智能推荐 JetBrains IDE（IDEA vs PyCharm）。
+ * 根据当前文件扩展名与项目根目录特征文件，智能推荐 JetBrains IDE。
  */
-export function recommendJetBrainsTarget(projectRoot?: string, activeFilePath?: string): 'idea' | 'pycharm' {
-  // 1. 优先参考当前打开的文件扩展名
+export function recommendJetBrainsTarget(projectRoot?: string, activeFilePath?: string): JetBrainsTargetId {
+  // 1. Android 工程特征优先（Android 工程通常也含 .kt/.java/build.gradle）
+  if (projectRoot && fs.existsSync(projectRoot) && isAndroidProject(projectRoot)) {
+    return 'androidstudio';
+  }
+
+  // 2. 优先参考当前打开的文件扩展名
   if (activeFilePath) {
     const ext = path.extname(activeFilePath).toLowerCase();
     if (ext === '.py' || ext === '.pyi' || ext === '.ipynb') {
       return 'pycharm';
+    }
+    if (ext === '.go') {
+      return 'goland';
+    }
+    if (ext === '.ts' || ext === '.tsx' || ext === '.js' || ext === '.jsx' || ext === '.vue' || ext === '.svelte') {
+      return 'webstorm';
     }
     if (ext === '.java' || ext === '.kt' || ext === '.kts' || ext === '.groovy' || ext === '.scala') {
       return 'idea';
     }
   }
 
-  // 2. 检查工作区根目录标志文件
+  // 3. 检查工作区根目录标志文件
   if (projectRoot && fs.existsSync(projectRoot)) {
+    const goMarkers = ['go.mod', 'go.work'];
+    if (goMarkers.some((m) => fs.existsSync(path.join(projectRoot, m)))) {
+      return 'goland';
+    }
     const javaMarkers = ['pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'];
     if (javaMarkers.some((m) => fs.existsSync(path.join(projectRoot, m)))) {
       return 'idea';
@@ -66,6 +96,9 @@ export function recommendJetBrainsTarget(projectRoot?: string, activeFilePath?: 
     const pythonMarkers = ['pyproject.toml', 'requirements.txt', 'setup.py', 'Pipfile', 'poetry.lock', 'uv.lock'];
     if (pythonMarkers.some((m) => fs.existsSync(path.join(projectRoot, m)))) {
       return 'pycharm';
+    }
+    if (fs.existsSync(path.join(projectRoot, 'package.json'))) {
+      return 'webstorm';
     }
   }
 
@@ -124,7 +157,7 @@ function loadWindowsUninstallRegistry(): Promise<RegistryEntry[]> {
     '  "HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*"',
     ')',
     'Get-ItemProperty $paths -ErrorAction SilentlyContinue |',
-    '  Where-Object { $_.DisplayName -match "Antigravity|Cursor|IntelliJ|PyCharm|Visual Studio Code" } |',
+    '  Where-Object { $_.DisplayName -match "Antigravity|Cursor|IntelliJ|PyCharm|WebStorm|GoLand|Android Studio|Visual Studio Code|WorkBuddy" } |',
     '  Select-Object DisplayName, InstallLocation, DisplayIcon |',
     '  ConvertTo-Json -Compress',
   ].join('\n');
@@ -186,21 +219,85 @@ async function findInWindowsRegistry(matchers: RegExp[], exeNames: string[]): Pr
   return undefined;
 }
 
-function findInToolboxScripts(pathCommands: string[]): string | undefined {
-  if (process.platform !== 'win32') {
+function findInJetBrainsToolbox(meta: (typeof BUILTIN_TARGETS)[number]): string | undefined {
+  if (meta.kind !== 'jetbrains') {
     return undefined;
   }
-  const localAppData = process.env.LOCALAPPDATA;
-  if (!localAppData) {
+
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+
+    // 1. Toolbox 2.x 默认安装目录：%LOCALAPPDATA%\Programs\<IDE>\bin\*.exe
+    for (const dirName of meta.toolboxDirNames ?? []) {
+      const binDir = path.join(localAppData, 'Programs', dirName, 'bin');
+      for (const exe of meta.exeNames) {
+        const candidate = path.join(binDir, exe);
+        if (fs.existsSync(candidate)) {
+          return candidate;
+        }
+      }
+    }
+
+    // 2. Toolbox scripts 目录：%LOCALAPPDATA%\JetBrains\Toolbox\scripts
+    const scriptsDir = path.join(localAppData, 'JetBrains', 'Toolbox', 'scripts');
+    if (fs.existsSync(scriptsDir)) {
+      for (const cmd of meta.pathCommands) {
+        for (const ext of ['.cmd', '.bat', '.exe']) {
+          const candidate = path.join(scriptsDir, `${cmd}${ext}`);
+          if (fs.existsSync(candidate)) {
+            return candidate;
+          }
+        }
+      }
+    }
+
+    // 3. Toolbox 1.x 目录结构：%LOCALAPPDATA%\JetBrains\Toolbox\apps\<IDE>\ch-*\*\bin\*.exe
+    const appsDir = path.join(localAppData, 'JetBrains', 'Toolbox', 'apps');
+    if (fs.existsSync(appsDir)) {
+      for (const dirName of meta.toolboxDirNames ?? []) {
+        const ideRoot = path.join(appsDir, dirName);
+        if (!fs.existsSync(ideRoot)) continue;
+        try {
+          const channels = fs.readdirSync(ideRoot).filter((d) => d.startsWith('ch-'));
+          for (const ch of channels) {
+            const chPath = path.join(ideRoot, ch);
+            const builds = fs.readdirSync(chPath).sort().reverse();
+            for (const b of builds) {
+              for (const exe of meta.exeNames) {
+                const candidate = path.join(chPath, b, 'bin', exe);
+                if (fs.existsSync(candidate)) {
+                  return candidate;
+                }
+              }
+            }
+          }
+        } catch {
+          // 忽略无权限目录
+        }
+      }
+    }
     return undefined;
   }
-  const scriptsDir = path.join(localAppData, 'JetBrains', 'Toolbox', 'scripts');
-  if (!fs.existsSync(scriptsDir)) {
+
+  if (process.platform === 'darwin') {
+    const tbAppsDir = path.join(os.homedir(), 'Applications', 'JetBrains Toolbox');
+    for (const appName of meta.macAppNames ?? []) {
+      const macOsDir = path.join(tbAppsDir, appName, 'Contents', 'MacOS');
+      for (const cmd of meta.pathCommands) {
+        const candidate = path.join(macOsDir, cmd);
+        if (fs.existsSync(candidate)) {
+          return candidate;
+        }
+      }
+    }
     return undefined;
   }
-  for (const cmd of pathCommands) {
-    for (const ext of ['.cmd', '.bat', '.exe']) {
-      const candidate = path.join(scriptsDir, `${cmd}${ext}`);
+
+  // Linux Toolbox scripts
+  const linuxScriptsDir = path.join(os.homedir(), '.local', 'share', 'JetBrains', 'Toolbox', 'scripts');
+  if (fs.existsSync(linuxScriptsDir)) {
+    for (const cmd of meta.pathCommands) {
+      const candidate = path.join(linuxScriptsDir, cmd);
       if (fs.existsSync(candidate)) {
         return candidate;
       }
@@ -268,33 +365,42 @@ export async function resolveBuiltinExecutable(
     return remember(fromReg);
   }
 
-  // 5. JetBrains Toolbox scripts
-  const fromToolbox = findInToolboxScripts(meta.pathCommands);
+  // 5. JetBrains Toolbox (Windows / macOS / Linux)
+  const fromToolbox = findInJetBrainsToolbox(meta);
   if (fromToolbox) {
     return remember(fromToolbox);
   }
 
   // 6. macOS 常见目录兜底
   if (process.platform === 'darwin') {
-    const macAppMap: Record<string, string> = {
-      idea: '/Applications/IntelliJ IDEA.app/Contents/MacOS/idea',
-      pycharm: '/Applications/PyCharm.app/Contents/MacOS/pycharm',
-      cursor: '/Applications/Cursor.app/Contents/Resources/app/bin/cursor',
-      vscode: '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code',
+    const macAppMap: Record<string, string[]> = {
+      idea: ['/Applications/IntelliJ IDEA.app/Contents/MacOS/idea', '/Applications/IntelliJ IDEA CE.app/Contents/MacOS/idea'],
+      pycharm: ['/Applications/PyCharm.app/Contents/MacOS/pycharm', '/Applications/PyCharm CE.app/Contents/MacOS/pycharm'],
+      webstorm: ['/Applications/WebStorm.app/Contents/MacOS/webstorm'],
+      goland: ['/Applications/GoLand.app/Contents/MacOS/goland'],
+      androidstudio: ['/Applications/Android Studio.app/Contents/MacOS/studio'],
+      antigravity: ['/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity', '/Applications/Antigravity.app/Contents/Resources/app/bin/antigravity'],
+      cursor: ['/Applications/Cursor.app/Contents/Resources/app/bin/cursor'],
+      vscode: ['/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'],
+      workbuddy: ['/Applications/WorkBuddy.app/Contents/Resources/app/bin/workbuddy', '/Applications/WorkBuddy.app/Contents/MacOS/WorkBuddy'],
     };
-    const macPath = macAppMap[targetId];
-    if (macPath && fs.existsSync(macPath)) {
-      return remember(macPath);
+    for (const macPath of macAppMap[targetId] ?? []) {
+      if (fs.existsSync(macPath)) {
+        return remember(macPath);
+      }
     }
   }
 
-  // 7. Windows LocalAppData\Programs 兜底
+  // 7. Windows LocalAppData\Programs / Program Files 兜底
   if (process.platform === 'win32') {
     const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
     const fallbackDirs: Record<string, string[]> = {
       antigravity: [path.join(local, 'Programs', 'Antigravity IDE', 'Antigravity IDE.exe')],
       cursor: [path.join(local, 'Programs', 'cursor', 'Cursor.exe')],
       vscode: [path.join(local, 'Programs', 'Microsoft VS Code', 'Code.exe')],
+      workbuddy: [path.join(local, 'Programs', 'WorkBuddy', 'WorkBuddy.exe')],
+      androidstudio: [path.join(progFiles, 'Android', 'Android Studio', 'bin', 'studio64.exe')],
     };
     for (const candidate of fallbackDirs[targetId] ?? []) {
       if (fs.existsSync(candidate)) {

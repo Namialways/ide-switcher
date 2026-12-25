@@ -132,6 +132,8 @@ object SwitchSupport {
                         )
                     }
                 }
+            } else if (!projectRoot.isNullOrBlank()) {
+                setStatusTip(project, "IDE Switcher: 当前为非本地视图（如只读/反编译/Diff 视图），已降级为打开项目根目录")
             }
         }
 
@@ -258,9 +260,10 @@ object SwitchSupport {
             context = context,
             exeNames = meta?.exeNames ?: emptyList()
         )
+        val projectName = context.projectRoot?.let { java.io.File(it).name }
         try {
-            IdeLauncher.launch(spec)
-            settings.lastUsedTarget = target.id
+            IdeLauncher.launch(spec, projectName)
+            settings.recordLastUsedTarget(target.id, context.projectRoot)
             setStatusTip(project, "IDE Switcher: 正在打开 ${target.name}...")
         } catch (ex: Exception) {
             ApplicationManager.getApplication().invokeLater {

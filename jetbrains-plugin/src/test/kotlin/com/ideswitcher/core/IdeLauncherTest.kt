@@ -215,4 +215,22 @@ class IdeLauncherTest {
         )
         assertEquals(DocumentMatchResult(line = 9, column = 6), match)
     }
+
+    @Test
+    fun `BuiltinIdeRegistry includes WorkBuddy`() {
+        val ids = BuiltinIdeRegistry.targets.map { it.id }.toSet()
+        assertEquals(setOf("antigravity", "cursor", "vscode", "workbuddy"), ids)
+    }
+
+    @Test
+    fun `SwitcherSettingsState remembers lastUsedTarget per project with global fallback`() {
+        val state = com.ideswitcher.settings.SwitcherSettingsState()
+        state.recordLastUsedTarget("cursor", "D:\\work\\backend")
+        state.recordLastUsedTarget("workbuddy", "D:\\work\\frontend")
+
+        assertEquals("cursor", state.getLastUsedTargetForProject("D:\\work\\backend\\"))
+        assertEquals("workbuddy", state.getLastUsedTargetForProject("D:\\work\\frontend"))
+        // 未记录过的新项目回退到全局最近一次目标
+        assertEquals("workbuddy", state.getLastUsedTargetForProject("D:\\work\\other"))
+    }
 }

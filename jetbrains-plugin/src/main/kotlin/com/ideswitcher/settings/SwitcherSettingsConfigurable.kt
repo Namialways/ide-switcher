@@ -36,7 +36,8 @@ class SwitcherSettingsConfigurable : Configurable {
         TargetOption("antigravity", "Antigravity IDE"),
         TargetOption("cursor", "Cursor"),
         TargetOption("vscode", "VS Code"),
-        TargetOption("lastUsed", "上次使用的 IDE")
+        TargetOption("workbuddy", "WorkBuddy"),
+        TargetOption("lastUsed", "上次使用的 IDE（按项目记住）")
     )
 
     private val defaultTargetCombo = ComboBox(targetOptions.toTypedArray()).apply {
@@ -45,10 +46,12 @@ class SwitcherSettingsConfigurable : Configurable {
 
     private val autoSaveCheck = JBCheckBox("跳转前自动保存当前文件（推荐）")
     private val openProjectCheck = JBCheckBox("跳转时同时打开项目根目录（避免只打开孤立单文件）")
+    private val showToolbarCheck = JBCheckBox("在主工具栏右上角显示一键跳转图标按钮")
 
     private val antigravityField = createPathField()
     private val cursorField = createPathField()
     private val vscodeField = createPathField()
+    private val workbuddyField = createPathField()
 
     private val customTableModel = CustomTargetsTableModel()
     private val customTable = JBTable(customTableModel).apply {
@@ -118,6 +121,9 @@ class SwitcherSettingsConfigurable : Configurable {
                     cell(openProjectCheck)
                 }
                 row {
+                    cell(showToolbarCheck)
+                }
+                row {
                     link("前往 Keymap 修改快捷键（默认 Ctrl+Alt+1 一键跳转 / Ctrl+Alt+2 选择目标）") {
                         openKeymapSettings()
                     }
@@ -133,6 +139,9 @@ class SwitcherSettingsConfigurable : Configurable {
                 }
                 row("VS Code:") {
                     cell(vscodeField).align(AlignX.FILL)
+                }
+                row("WorkBuddy:") {
+                    cell(workbuddyField).align(AlignX.FILL)
                 }
                 row {
                     button("重新探测本机路径") {
@@ -188,7 +197,8 @@ class SwitcherSettingsConfigurable : Configurable {
         val fieldMap = mapOf(
             "antigravity" to antigravityField,
             "cursor" to cursorField,
-            "vscode" to vscodeField
+            "vscode" to vscodeField,
+            "workbuddy" to workbuddyField
         )
 
         if (forceRedetect) {
@@ -246,9 +256,11 @@ class SwitcherSettingsConfigurable : Configurable {
         return selectedDefaultTargetId() != s.defaultTarget ||
             autoSaveCheck.isSelected != s.autoSaveBeforeSwitch ||
             openProjectCheck.isSelected != s.openProjectWithFile ||
+            showToolbarCheck.isSelected != s.showToolbarButton ||
             antigravityField.text.trim() != s.antigravityPath ||
             cursorField.text.trim() != s.cursorPath ||
             vscodeField.text.trim() != s.vscodePath ||
+            workbuddyField.text.trim() != s.workbuddyPath ||
             serializeCustomTargets(customTableModel.getRows()) != s.customTargetsRaw.trim()
     }
 
@@ -257,9 +269,11 @@ class SwitcherSettingsConfigurable : Configurable {
         s.defaultTarget = selectedDefaultTargetId()
         s.autoSaveBeforeSwitch = autoSaveCheck.isSelected
         s.openProjectWithFile = openProjectCheck.isSelected
+        s.showToolbarButton = showToolbarCheck.isSelected
         s.antigravityPath = antigravityField.text.trim()
         s.cursorPath = cursorField.text.trim()
         s.vscodePath = vscodeField.text.trim()
+        s.workbuddyPath = workbuddyField.text.trim()
         s.customTargetsRaw = serializeCustomTargets(customTableModel.getRows())
         s.detectedPathCache.clear()
         IdeDetector.clearCache()
@@ -271,9 +285,11 @@ class SwitcherSettingsConfigurable : Configurable {
         defaultTargetCombo.selectedItem = matched
         autoSaveCheck.isSelected = s.autoSaveBeforeSwitch
         openProjectCheck.isSelected = s.openProjectWithFile
+        showToolbarCheck.isSelected = s.showToolbarButton
         antigravityField.text = s.antigravityPath
         cursorField.text = s.cursorPath
         vscodeField.text = s.vscodePath
+        workbuddyField.text = s.workbuddyPath
         customTableModel.setRows(parseCustomTargets(s.customTargetsRaw))
     }
 

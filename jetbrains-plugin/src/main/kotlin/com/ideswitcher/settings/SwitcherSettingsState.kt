@@ -15,15 +15,19 @@ import com.intellij.util.xmlb.XmlSerializerUtil
 )
 class SwitcherSettingsState : PersistentStateComponent<SwitcherSettingsState>, Disposable {
 
-    /** "lastUsed" | "antigravity" | "cursor" | "vscode" */
+    /** "lastUsed" | "antigravity" | "cursor" | "vscode" | "workbuddy" */
     var defaultTarget: String = "antigravity"
     var lastUsedTarget: String = ""
+    /** 按项目根目录记住上次成功跳转的目标 IDE */
+    var lastUsedTargetByProject: MutableMap<String, String> = mutableMapOf()
     var autoSaveBeforeSwitch: Boolean = true
     var openProjectWithFile: Boolean = true
+    var showToolbarButton: Boolean = true
 
     var antigravityPath: String = ""
     var cursorPath: String = ""
     var vscodePath: String = ""
+    var workbuddyPath: String = ""
 
     /** 自定义目标，格式：每行 `名称|vscode或jetbrains|可执行文件路径` */
     var customTargetsRaw: String = ""
@@ -35,6 +39,7 @@ class SwitcherSettingsState : PersistentStateComponent<SwitcherSettingsState>, D
         "antigravity" -> antigravityPath
         "cursor" -> cursorPath
         "vscode" -> vscodePath
+        "workbuddy" -> workbuddyPath
         else -> ""
     }
 
@@ -43,6 +48,37 @@ class SwitcherSettingsState : PersistentStateComponent<SwitcherSettingsState>, D
             "antigravity" -> antigravityPath = path
             "cursor" -> cursorPath = path
             "vscode" -> vscodePath = path
+            "workbuddy" -> workbuddyPath = path
+        }
+    }
+
+    private fun normalizeProjectKey(projectRoot: String?): String? {
+        val raw = projectRoot?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val normalized = java.io.File(raw).path.trimEnd('/', '\\')
+        return if (System.getProperty("os.name").lowercase().contains("win")) {
+            normalized.lowercase()
+        } else {
+            normalized
+        }
+    }
+
+    fun getLastUsedTargetForProject(projectRoot: String?): String {
+        val key = normalizeProjectKey(projectRoot)
+        if (key != null) {
+            val perProject = lastUsedTargetByProject[key]
+            if (!perProject.isNullOrBlank()) return perProject
+        }
+        return lastUsedTarget
+    }
+
+    fun recordLastUsedTarget(targetId: String, projectRoot: String?) {
+        lastUsedTarget = targetId
+        val key = normalizeProjectKey(projectRoot) ?: return
+        lastUsedTargetByProject[key] = targetId
+        if (lastUsedTargetByProject.size > 100) {
+            val oldest = lastUsedTargetByProject.keys.firstOrNull()
+            if (oldest != null) lastUsedTargetByProject.remove(oldest)
         }
     }
 

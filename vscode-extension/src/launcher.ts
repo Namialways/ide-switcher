@@ -1,4 +1,4 @@
-import { spawn } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { IdeKind, JumpContext, LaunchSpec } from './types';
@@ -183,9 +183,56 @@ export function buildCleanEnv(sourceEnv: NodeJS.ProcessEnv = process.env): NodeJ
 }
 
 /**
+ * Windows 窗口前台激活辅助：
+ * Windows 限制后台进程直接抢占前台焦点，目标 IDE 已打开时常只在任务栏闪烁。
+ * 通过轻量 PowerShell + Win32 API 匹配目标进程主窗口（优先匹配项目名）并将其前置，失败静默忽略。
+ */
+export function activateWindowOnWindows(executablePath: string, projectName?: string): void {
+  if (process.platform !== 'win32') {
+    return;
+  }
+  const procName = path.basename(executablePath, path.extname(executablePath)).trim();
+  if (!procName || procName.toLowerCase() === 'cmd') {
+    return;
+  }
+
+  const escapedProc = procName.replace(/'/g, "''");
+  const escapedProject = (projectName ?? '').replace(/'/g, "''");
+
+  const psScript = [
+    `$targetName = '${escapedProc}'`,
+    `$projHint = '${escapedProject}'`,
+    '$procs = @(Get-Process -Name $targetName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })',
+    'if ($procs.Count -eq 0) { exit 0 }',
+    '$target = $null',
+    'if ($projHint) { $target = $procs | Where-Object { $_.MainWindowTitle -like "*$projHint*" } | Select-Object -First 1 }',
+    'if (-not $target) { $target = $procs | Select-Object -First 1 }',
+    '$hwnd = $target.MainWindowHandle',
+    'Add-Type -MemberDefinition "[DllImport(\\"user32.dll\\")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow); [DllImport(\\"user32.dll\\")] public static extern bool SetForegroundWindow(IntPtr hWnd); [DllImport(\\"user32.dll\\")] public static extern bool IsIconic(IntPtr hWnd);" -Name Win32Focus -Namespace IdeSwitcher -ErrorAction SilentlyContinue | Out-Null',
+    'if ([IdeSwitcher.Win32Focus]::IsIconic($hwnd)) { [IdeSwitcher.Win32Focus]::ShowWindowAsync($hwnd, 9) | Out-Null }',
+    '[IdeSwitcher.Win32Focus]::SetForegroundWindow($hwnd) | Out-Null',
+  ].join('\n');
+
+  setTimeout(() => {
+    try {
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
+        { windowsHide: true, timeout: 3500 },
+        () => {
+          // 静默忽略，绝不影响主流程
+        }
+      );
+    } catch {
+      // 忽略异常
+    }
+  }, 350);
+}
+
+/**
  * 无黑框、分离进程启动目标 IDE。
  */
-export function launchIde(spec: LaunchSpec): Promise<void> {
+export function launchIde(spec: LaunchSpec, activateProjectName?: string): Promise<void> {
   return new Promise((resolve, reject) => {
     try {
       const child = spawn(spec.command, spec.args, {
@@ -202,6 +249,7 @@ export function launchIde(spec: LaunchSpec): Promise<void> {
 
       child.once('spawn', () => {
         child.unref();
+        activateWindowOnWindows(spec.command, activateProjectName);
         resolve();
       });
     } catch (err) {

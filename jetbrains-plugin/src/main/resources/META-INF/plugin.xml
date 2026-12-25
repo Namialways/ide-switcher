@@ -41,6 +41,7 @@
                     text="一键跳转到默认/上次使用的外部 IDE"
                     description="在默认或上次使用的外部 IDE 中打开当前文件并定位到光标行列"
                     icon="/icons/switcher.svg">
+                <add-to-group group-id="MainToolbarRight" anchor="first"/>
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt 1"/>
             </action>
 

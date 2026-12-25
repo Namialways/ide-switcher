@@ -56,6 +56,14 @@ object BuiltinIdeRegistry {
             pathCommands = listOf("code"),
             registryPattern = Regex("Visual Studio Code", RegexOption.IGNORE_CASE),
             exeNames = listOf("Code.exe")
+        ),
+        BuiltinIdeMeta(
+            id = "workbuddy",
+            name = "WorkBuddy",
+            kind = IdeKind.VSCODE,
+            pathCommands = listOf("workbuddy"),
+            registryPattern = Regex("WorkBuddy", RegexOption.IGNORE_CASE),
+            exeNames = listOf("WorkBuddy.exe")
         )
     )
 }

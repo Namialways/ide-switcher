@@ -28,7 +28,8 @@
     "commands": [
       {
         "command": "ideSwitcher.quickSwitch",
-        "title": "IDE Switcher: 一键跳转到默认/智能推荐 IDE"
+        "title": "IDE Switcher: 一键跳转到默认/智能推荐 IDE",
+        "icon": "$(arrow-swap)"
       },
       {
         "command": "ideSwitcher.chooseIde",
@@ -56,6 +57,13 @@
       }
     ],
     "menus": {
+      "editor/title": [
+        {
+          "command": "ideSwitcher.quickSwitch",
+          "when": "config.ideSwitcher.showEditorTitleButton",
+          "group": "navigation@90"
+        }
+      ],
       "editor/context": [
         {
           "command": "ideSwitcher.quickSwitch",
@@ -92,27 +100,39 @@
               "lastUsed",
               "idea",
               "pycharm",
+              "webstorm",
+              "goland",
+              "androidstudio",
               "antigravity",
               "cursor",
-              "vscode"
+              "vscode",
+              "workbuddy"
             ],
             "enumItemLabels": [
-              "智能推荐（Java→IDEA / Python→PyCharm）",
-              "上次使用的目标 IDE",
+              "智能推荐（按项目语言自动匹配 JetBrains）",
+              "上次使用的目标 IDE（按项目记住）",
               "IntelliJ IDEA",
               "PyCharm",
+              "WebStorm",
+              "GoLand",
+              "Android Studio",
               "Antigravity IDE",
               "Cursor",
-              "VS Code"
+              "VS Code",
+              "WorkBuddy"
             ],
             "enumDescriptions": [
-              "根据当前文件扩展名与项目标志文件自动选择 IDEA 或 PyCharm",
-              "记住并优先跳转到上一次成功切换的目标 IDE",
+              "根据当前文件扩展名与项目标志文件自动匹配 IDEA / PyCharm / WebStorm / GoLand / Android Studio",
+              "按当前项目记住并优先跳转到上次成功切换的目标 IDE",
               "固定跳转到 IntelliJ IDEA",
               "固定跳转到 PyCharm",
+              "固定跳转到 WebStorm",
+              "固定跳转到 GoLand",
+              "固定跳转到 Android Studio",
               "固定跳转到 Antigravity IDE",
               "固定跳转到 Cursor",
-              "固定跳转到 VS Code"
+              "固定跳转到 VS Code",
+              "固定跳转到 WorkBuddy"
             ],
             "markdownDescription": "一键跳转（Quick Switch，默认 `Ctrl+Alt+1`）的默认目标策略。[修改快捷键](command:workbench.action.openGlobalKeybindings?%5B%22IDE%20Switcher%22%5D) · [查看与配置 IDE 路径](command:ideSwitcher.configurePaths)"
           },
@@ -133,6 +153,12 @@
             "type": "boolean",
             "default": true,
             "description": "在底部状态栏显示快捷切换按钮。"
+          },
+          "ideSwitcher.showEditorTitleButton": {
+            "order": 5,
+            "type": "boolean",
+            "default": true,
+            "description": "在编辑器标题栏右上角显示一键跳转图标按钮。"
           }
         }
       },
@@ -153,23 +179,47 @@
             "default": "",
             "markdownDescription": "PyCharm 可执行文件路径（**一般无需填写**，留空即自动探测）。"
           },
-          "ideSwitcher.path.antigravity": {
+          "ideSwitcher.path.webstorm": {
             "order": 3,
+            "type": "string",
+            "default": "",
+            "markdownDescription": "WebStorm 可执行文件路径（**一般无需填写**，留空即自动探测）。"
+          },
+          "ideSwitcher.path.goland": {
+            "order": 4,
+            "type": "string",
+            "default": "",
+            "markdownDescription": "GoLand 可执行文件路径（**一般无需填写**，留空即自动探测）。"
+          },
+          "ideSwitcher.path.androidstudio": {
+            "order": 5,
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Android Studio 可执行文件路径（**一般无需填写**，留空即自动探测）。"
+          },
+          "ideSwitcher.path.antigravity": {
+            "order": 6,
             "type": "string",
             "default": "",
             "markdownDescription": "Antigravity IDE 可执行文件路径（**一般无需填写**，留空即自动探测）。"
           },
           "ideSwitcher.path.cursor": {
-            "order": 4,
+            "order": 7,
             "type": "string",
             "default": "",
             "markdownDescription": "Cursor 可执行文件路径（**一般无需填写**，留空即自动探测）。"
           },
           "ideSwitcher.path.vscode": {
-            "order": 5,
+            "order": 8,
             "type": "string",
             "default": "",
             "markdownDescription": "VS Code 可执行文件路径（**一般无需填写**，留空即自动探测）。"
+          },
+          "ideSwitcher.path.workbuddy": {
+            "order": 9,
+            "type": "string",
+            "default": "",
+            "markdownDescription": "WorkBuddy 可执行文件路径（**一般无需填写**，留空即自动探测）。"
           }
         }
       },

@@ -1,6 +1,8 @@
 # IDE Switcher
 
-Switch seamlessly between **Antigravity IDE / Cursor / VS Code** and **JetBrains IDEs** (IntelliJ IDEA, PyCharm, WebStorm, GoLand, etc.) with exact file, line, and column preservation.
+Switch seamlessly between **Antigravity IDE / Cursor / VS Code / WorkBuddy** and **JetBrains IDEs** (IntelliJ IDEA, PyCharm, WebStorm, GoLand, Android Studio, etc.) with exact file, line, and column preservation.
+
+![IDE Switcher Demo](https://raw.githubusercontent.com/Namialways/ide-switcher/master/vscode-extension/media/demo.gif)
 
 > Install the companion [JetBrains Plugin](https://github.com/Namialways/ide-switcher/releases/latest) for two-way switching.
 

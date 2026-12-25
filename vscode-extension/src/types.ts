@@ -32,6 +32,8 @@ export const BUILTIN_TARGETS: ReadonlyArray<{
   pathCommands: string[];
   registryMatchers: RegExp[];
   exeNames: string[];
+  toolboxDirNames?: string[];
+  macAppNames?: string[];
 }> = [
   {
     id: 'idea',
@@ -40,6 +42,8 @@ export const BUILTIN_TARGETS: ReadonlyArray<{
     pathCommands: ['idea64', 'idea'],
     registryMatchers: [/IntelliJ IDEA/i],
     exeNames: ['idea64.exe', 'idea.exe'],
+    toolboxDirNames: ['IntelliJ IDEA Ultimate', 'IntelliJ IDEA Community Edition', 'IntelliJ IDEA', 'IDEA-U', 'IDEA-C'],
+    macAppNames: ['IntelliJ IDEA.app', 'IntelliJ IDEA Ultimate.app', 'IntelliJ IDEA CE.app'],
   },
   {
     id: 'pycharm',
@@ -48,6 +52,38 @@ export const BUILTIN_TARGETS: ReadonlyArray<{
     pathCommands: ['pycharm64', 'pycharm'],
     registryMatchers: [/PyCharm/i],
     exeNames: ['pycharm64.exe', 'pycharm.exe'],
+    toolboxDirNames: ['PyCharm Professional', 'PyCharm Community Edition', 'PyCharm', 'PyCharm-P', 'PyCharm-C'],
+    macAppNames: ['PyCharm.app', 'PyCharm Professional Edition.app', 'PyCharm CE.app'],
+  },
+  {
+    id: 'webstorm',
+    name: 'WebStorm',
+    kind: 'jetbrains',
+    pathCommands: ['webstorm64', 'webstorm'],
+    registryMatchers: [/WebStorm/i],
+    exeNames: ['webstorm64.exe', 'webstorm.exe'],
+    toolboxDirNames: ['WebStorm'],
+    macAppNames: ['WebStorm.app'],
+  },
+  {
+    id: 'goland',
+    name: 'GoLand',
+    kind: 'jetbrains',
+    pathCommands: ['goland64', 'goland'],
+    registryMatchers: [/GoLand/i],
+    exeNames: ['goland64.exe', 'goland.exe'],
+    toolboxDirNames: ['GoLand'],
+    macAppNames: ['GoLand.app'],
+  },
+  {
+    id: 'androidstudio',
+    name: 'Android Studio',
+    kind: 'jetbrains',
+    pathCommands: ['studio64', 'studio'],
+    registryMatchers: [/Android Studio/i],
+    exeNames: ['studio64.exe', 'studio.exe'],
+    toolboxDirNames: ['Android Studio'],
+    macAppNames: ['Android Studio.app'],
   },
   {
     id: 'antigravity',
@@ -56,6 +92,7 @@ export const BUILTIN_TARGETS: ReadonlyArray<{
     pathCommands: ['antigravity-ide', 'antigravity'],
     registryMatchers: [/Antigravity IDE/i],
     exeNames: ['Antigravity IDE.exe', 'Antigravity.exe'],
+    macAppNames: ['Antigravity IDE.app', 'Antigravity.app'],
   },
   {
     id: 'cursor',
@@ -64,6 +101,7 @@ export const BUILTIN_TARGETS: ReadonlyArray<{
     pathCommands: ['cursor'],
     registryMatchers: [/^Cursor\b/i],
     exeNames: ['Cursor.exe'],
+    macAppNames: ['Cursor.app'],
   },
   {
     id: 'vscode',
@@ -72,5 +110,15 @@ export const BUILTIN_TARGETS: ReadonlyArray<{
     pathCommands: ['code'],
     registryMatchers: [/Visual Studio Code/i],
     exeNames: ['Code.exe'],
+    macAppNames: ['Visual Studio Code.app'],
+  },
+  {
+    id: 'workbuddy',
+    name: 'WorkBuddy',
+    kind: 'vscode',
+    pathCommands: ['workbuddy'],
+    registryMatchers: [/WorkBuddy/i],
+    exeNames: ['WorkBuddy.exe'],
+    macAppNames: ['WorkBuddy.app'],
   },
 ];

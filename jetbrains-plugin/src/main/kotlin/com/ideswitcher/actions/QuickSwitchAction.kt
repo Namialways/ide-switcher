@@ -14,6 +14,14 @@ class QuickSwitchAction : AnAction() {
 
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
+    override fun update(e: AnActionEvent) {
+        if (e.place.contains("Toolbar", ignoreCase = true)) {
+            e.presentation.isVisible = SwitcherSettingsState.getInstance().showToolbarButton
+        } else {
+            e.presentation.isVisible = true
+        }
+    }
+
     override fun actionPerformed(e: AnActionEvent) {
         val settings = SwitcherSettingsState.getInstance()
         val context = SwitchSupport.collectJumpContext(e, settings) ?: return
@@ -27,7 +35,7 @@ class QuickSwitchAction : AnAction() {
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = true
                 val desiredId = when (settings.defaultTarget) {
-                    "lastUsed" -> settings.lastUsedTarget.ifBlank { "antigravity" }
+                    "lastUsed" -> settings.getLastUsedTargetForProject(context.projectRoot).ifBlank { "antigravity" }
                     else -> settings.defaultTarget
                 }
 
